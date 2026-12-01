@@ -6,13 +6,15 @@ Keep running tasks, unread results and quota in view—right on your desktop.
 
 Monkex is a small, independent companion for an existing **Codex desktop** installation. Your conversations and work stay in Codex; the tree gives you a place to glance, collect a finished result and jump back in.
 
-> **Version note:** The gallery shows current `main` source. The public **v0.1.2 Preview** installer predates English UI, grouping, hover-to-open, recent Codex compatibility fixes and quota details. [Compare versions before installing](#download-and-install). Verified October 22, 2026.
+**Local development build · dual board (macOS):** use the source button below the Monkex name to switch between both clients, Codex, or Antigravity. Codex task cards have purple outlines, and Antigravity task cards have blue outlines; the yellow/green fills and bananas convey task state. The combined quota ledger has Codex, Gemini and Claude/GPT columns and weekly / 5-hour rows. Each of the five readings displays its own reset time underneath. Purple identifies Codex and blue identifies Antigravity; the Codex 5-hour cell shows a dash because this preview does not provide that window. In Codex-only view, the weekly percentage sits between the health monkey and refresh coin. Select it for reset times; the row below shows the credit balance, reset-card expiry and count. Antigravity-only view keeps its compact model strip. With Google's Antigravity CLI installed and signed in, quota updates continue after you close Settings. Click a task to resume it; Antigravity navigation requires macOS Accessibility permission. See the [dual-board notes](docs/DUAL_BOARD.md). The public preview installer predates this feature.
+
+> **Version note:** Current `main` contains the December 1, 2026 [source update](CHANGELOG.md#source-update--2026-12-01). The public **v0.1.2 Preview** installer (September 9, 2026) predates the dual board, subagent badges, updated Frequent/Recent opens, and subsequent UI and compatibility fixes. Build current source for these features. [Compare versions before installing](#download-and-install). Public release checked December 1, 2026. The gallery demonstrates the earlier core interactions; current source defines the updated layout.
 
 ## A small tree, a useful glance
 
 <img src="docs/media/monkex-showcase-hero.en.jpg" width="960" alt="Monkex desktop tree beside its task board, showing running and completed tasks grouped by project and the weekly quota.">
 
-*Actual interface · Current source · All tasks and account values are synthetic.*
+*Core interaction examples · All tasks and account values are synthetic.*
 
 When several Codex conversations are running, check which ones need attention without opening each conversation. When a result is ready, click its card to return to the original task.
 
@@ -31,15 +33,16 @@ When several Codex conversations are running, check which ones need attention wi
 - **Hold the tree to move it; tap or hover to open the board.** It starts near the bottom-right corner. An unpinned board retracts when you leave it or switch windows; the pin keeps it open.
 - **Click a task to return to Codex.** Reading sync follows Codex's blue-dot state when compatible local records are available. Replies, approvals and execution happen in Codex.
 - **Collect a finished result.** The avatar records your local calendar-week harvest, Monday through Sunday. It survives restarts and counts each result once. Automatic read-state sync preserves that total.
+- **See subagents beside the task title.** A green monkey counts working subagents. A gray monkey counts subagents confirmed stopped in the last 24 hours, including completed subagents. Hover over a task to see the conversation’s recorded total of direct subagents. Undated stops stay in history only. This reads local metadata and adds no model calls.
 - **Floating bubbles bring replies within reach.** Structured async Codex questions appear in compact bubbles above the tree with the task name and pending count. Choose the bubble or **View** to open that conversation and hide its bubble; a failed attempt shows **Retry**. Multiple reminders keep stable ordering and pagination. The same question stays hidden for this app session; new questions can notify again, while task cards retain their true pending state. Opening preserves unread results and harvest counts. External navigation targets the conversation; reopen a collapsed question panel using Codex's blue input indicator. See [input reminder support](docs/INPUT_REMINDERS.md).
-- **Use Unread, Frequent or Recent** to find work. Frequent sits in the middle and brings back conversations opened repeatedly through Monkex in the past seven days. Project colors identify related conversations in Unread and Recent; green and yellow distinguish task states.
+- **Use Unread, Frequent or Recent opens** to find work. Frequent ranks successful Monkex opens; Recent opens keeps the latest opened conversations within reach. Project colors identify related work; green and yellow distinguish task states.
 - **Right-click the tree to quit.** The running app stays out of the macOS Dock and Windows taskbar. Collection motion respects the system's reduced-motion setting.
 
 ## Related tasks, together
 
 <img src="docs/media/monkex-showcase-projects.en.jpg" width="960" alt="Two local project groups, Launch Studio and Monkex Lab, each with a consistent color marker and both running and completed conversations.">
 
-In Unread and Recent, conversations from the same local project stay together and unread results take priority within each group. Frequent uses one global list, ordered by task state and usage frequency without project sections. The small color marker identifies the project; green and yellow cards continue to identify task state.
+Unread keeps project groups and prioritizes unread results within each group. Frequent ranks successful opens globally, and Recent opens follows opening order; both retain project colors. Green and yellow continue to identify task state independently of opening order.
 
 ## Quota, without a dashboard taking over
 
@@ -60,32 +63,42 @@ Monkex displays the values Codex provides. It does not calculate remaining token
 
 ## Keep familiar conversations within reach
 
-The tabs appear in this order: **Unread | Frequent | Recent**, with Frequent in the middle.
+The tabs are **Unread | Frequent | Recent opens**:
 
-| Tab | Included work |
+| Tab | Membership and ordering |
 | --- | --- |
-| Unread | All running tasks and pending replies, plus unread results from the past 24 hours. |
-| Frequent | Conversations with at least two distinct Codex runs in a rolling seven-day window. |
-| Recent | Tasks active in the past 24 hours, including read results. |
+| Unread | Running and pending-reply tasks, plus unread results from the last 24 hours; unread results lead within each project. |
+| Frequent | Conversations opened or run within 72 hours, plus unread, pending-reply and running tasks; rank by recent successful Monkex opens. |
+| Recent opens | Currently readable conversations successfully opened from Monkex, newest open first; one row per conversation, with no four-row limit. |
 
-**Frequent** puts completed unread results first, pending replies next, and other conversations after them. Within each tier, it sorts by weighted runs, active days, run count, latest run and most recent task activity, then uses the task identifier for stable ties. Runs in the latest 24 hours have weight 3, those 1–3 days old have weight 2, and those 3–7 days old have weight 1. Active days count occupied rolling 24-hour periods within the past seven days. This tab uses a global list while preserving each task's state and navigation behavior.
+Frequent uses seven-day successful-open evidence: weight 3 under 24 hours, 2 for 1–3 days, and 1 for 3–7 days. Ties use open count and latest opening order. Read, completion and runtime changes update the badge while preserving open-led order. Conversations without open history fall back to their latest real run time. Frequent and Recent opens use flat lists with existing project colors and card styling.
 
-Run counts come from structured run-start events in local Codex records, deduplicated by turn identifier. Tool calls, Token reports, steering messages and reconnects within the same turn share one run. Runs started directly in Codex also count; opening a conversation from Monkex only navigates to it. Only turn identifiers and timestamps are retained in memory. Counting creates no additional copy of conversation text and consumes no model Tokens.
+Open counts start with this update. Existing model-run counts retain their original meaning. Successful card and pending-reply bubble navigation counts; direct switching inside Codex is outside this counter. Adjacent opens of the same task less than two seconds apart count once. A → B → A counts as two opens of A. Failed navigation preserves the previous count. Rows show “N opens”, “Not opened yet”, or “No opens in 7 days”.
 
-Local history is reconstructed at startup using a fixed read budget and restored after restarts. A pending history scan or a coverage gap displays “At least N runs”; unavailable sources remain pending sync. The former Monkex-open ledger is retired. When no conversations qualify, Frequent explains the two-run threshold. Unread and Recent keep separate empty states for no tasks to check and no records from the past 24 hours.
+Recent opens retains read conversations. Reopening updates the existing row; its last-open position survives expiry of the seven-day count. Only tasks currently readable from Codex appear. Archived, deleted or currently inaccessible conversations leave the view. First use starts empty, and subsequent successful opens appear automatically.
 
-The former 7 days tab is removed; original Codex conversations remain intact. Read-state sync, exact navigation and banana collection keep their existing behavior.
+Frequent retires a viewed ended conversation after 72 hours with neither an open nor a new run. Running tasks, pending replies and unread results remain eligible. Opening or running again restores membership. Retirement only changes the Frequent view; original chats, history, read receipts and harvest remain intact.
+
+Only task identifiers, timestamps and ordering metadata are saved locally and restored after restart. Counting adds no conversation-body copy, external transmission or model Token use. A failed statistics save preserves the previous record and reports the successful open separately. Model-run events continue to deduplicate real turn identifiers independently of navigation.
+
+Open a finished conversation in Codex and, once its sidebar dot clears, the next Monkex sync removes it from Unread. This does not count as a Monkex open or banana harvest. Monkex reads the desktop SQLite dot list, or the JSON file on older installations without that database. If the list is unavailable or its account is ambiguous, existing receipts are preserved.
+
+Results opened from Monkex stay read across polling and restarts. New results with a fresh sidebar dot return to Unread; each result can be harvested once.
 
 ## Download and install
+
+### Local WorkBuddy preview
+
+The separate **Monkex WorkBuddy** build reads local tasks, native unread flags, frequent runs and structured input reminders. It shares the desktop tree and compact board while keeping the Codex installation intact. Quota fields and network scores follow provider-specific evidence. This is a local macOS preview; public installers remain unchanged. See the [usage, build and support boundaries](docs/WORKBUDDY.md).
 
 Current source also includes **Codex Health**, a compact unfilled line-art monkey left of the weekly quota. Its aligned face, numeric score and tier text show public-connection quality out of 100; a separate dot flags waiting, quiet tasks, pending sync or a recent explicit error. The five expressions follow the connection bands, with a neutral face and dash when the score is unknown. Its anchored popover shows actual task evidence, connection samples and official notices; a high public score preserves task warnings. Sampling and scoring rules remain unchanged. Reset the test after changing VPN nodes, or use the same flow on a direct connection. Cards show fresh reported Token usage or a phase such as Tool call / Awaiting response. Previously running cards stay visible as Pending sync during transient observation failures. [How monitoring works](docs/RUNTIME_HEALTH.md) · [Score formula](docs/HEALTH_SCORE.md)
 
 | | What you get |
 | --- | --- |
 | **Public installer: [v0.1.2 Preview](https://github.com/zxzin/Monkex/releases/tag/v0.1.2)** · September 9, 2026 | The earlier Chinese-language desktop app with task status, banana collection and weekly quota. Check compatibility with your installed Codex before proceeding. |
-| **Current `main` source** | English UI, project grouping, hover-to-open, newer Codex discovery/reconnect fixes, and the quota details shown above. These changes are **not included in the v0.1.2 installer**. |
+| **Current `main` source** | The macOS Codex/Antigravity board and automatic quota sync, subagent badges, independent Frequent/Recent opens, native Codex read-state sync, English UI and newer compatibility fixes. These features require a current source build. |
 
-The latest public installer remains v0.1.2 Preview, verified October 22, 2026. The October 21 update is available as source; a new installer has not been released. See the [changelog](CHANGELOG.md) for the boundary between releases and source changes, or [build the current source](#build-current-source).
+The latest public installer remains v0.1.2 Preview, verified December 1, 2026. The December 1 update is a source snapshot; a new installer has not been released. See the [changelog](CHANGELOG.md) for the boundary between releases and source changes, or [build the current source](#build-current-source).
 
 The app's version field can still say `0.1.2` in a newer source build. Use the **Release tag or source commit** to identify its feature set.
 

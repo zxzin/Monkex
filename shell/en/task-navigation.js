@@ -7,10 +7,11 @@
     }
     navigate(id,{acknowledge=true}={}){
       if(this.pending?.id===id)return this.pending.promise;
-      if(!this.isConnected()){this.onError('Reconnect to open this task. Unread results are preserved.');return Promise.resolve(false);}
+      if(!this.isConnected(id)){this.onError('Reconnect to open this task. Unread results are preserved.');return Promise.resolve(false);}
       const revision=++this.revision;
       const clicked=this.getCard(id);
-      const version=acknowledge&&clicked?.input_request?.pending!==true&&clicked?.unread&&clicked.status!=='running'?clicked.pending_result_version:null;
+      const isAg=clicked?.provider==='antigravity'||id.startsWith('ag:');
+      const version=acknowledge&&!isAg&&clicked?.input_request?.pending!==true&&clicked?.unread&&clicked.status!=='running'?clicked.pending_result_version:null;
       this.onPending(id);
       // Serialize OS dispatches and skip superseded queued clicks so the final target wins.
       const promise=this.queue.then(async()=>{
@@ -18,9 +19,9 @@
         const current=this.getCard(id);
         if(version&&current?.pending_result_version===version)this.readPlay?.arm(current);
         const opened=await this.api('/api/threads/'+encodeURIComponent(id)+'/open',{});
-        if(opened?.ok!==true)throw Error('Codex has not confirmed opening. Please retry.');
+        if(opened?.ok!==true)throw Error(isAg?'Antigravity could not confirm the conversation. Try again.':'Codex has not confirmed opening. Please retry.');
         if(revision!==this.revision){this.readPlay?.cancel(id);return false;}
-        this.onOpened(id);
+        this.onOpened(id,opened);
         const matches=card=>card?.input_request?.pending!==true&&card?.unread&&card.status!=='running'&&card.pending_result_version===version;
         if(!version||!matches(this.getCard(id))){this.readPlay?.cancel(id);return true;}
         try{

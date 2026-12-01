@@ -14,7 +14,13 @@ use tauri::{LogicalPosition, LogicalSize, Manager, PhysicalPosition, WebviewWind
 use serde::{Deserialize, Serialize};
 
 const BACKEND_HOST: &str = "127.0.0.1";
+#[cfg(not(feature = "workbuddy"))]
 const BACKEND_PORT: u16 = 8766;
+#[cfg(feature = "workbuddy")]
+const BACKEND_PORT: u16 = 8767;
+const WORKBUDDY: bool = cfg!(feature = "workbuddy");
+const PROVIDER: &str = if WORKBUDDY { "workbuddy" } else { "codex" };
+const EXECUTION_MODE: &str = if WORKBUDDY { "workbuddy_observer" } else { "codex_supervised" };
 const COLLAPSED_WIDTH: f64 = 76.0;
 const COLLAPSED_HEIGHT: f64 = 76.0;
 const COMPACT_WIDTH: f64 = 344.0;
@@ -233,7 +239,7 @@ async fn sync_input_reminders(window: WebviewWindow, items: Vec<InputReminder>, 
         return Ok(());
     }
     let bubble = if let Some(existing) = app.get_webview_window("input-reminders") { existing } else {
-        let url = format!("http://127.0.0.1:8766/shell/reminders.html?lang={lang}").parse().map_err(|_| "Invalid reminder URL")?;
+        let url = format!("http://{BACKEND_HOST}:{BACKEND_PORT}/shell/reminders.html?lang={lang}").parse().map_err(|_| "Invalid reminder URL")?;
         let bubble = tauri::WebviewWindowBuilder::new(app, "input-reminders", tauri::WebviewUrl::External(url))
             .title("Monkex · Replies").inner_size(width, reminder_height(count))
             .resizable(false).decorations(false).transparent(true).shadow(false)
@@ -451,7 +457,9 @@ fn show_pet_menu(window: tauri::Window, x: f64, y: f64, lang: Option<String>) ->
     let toggle = MenuItemBuilder::with_id("pet-toggle", if english { "Expand / Collapse" } else { "展开 / 收起" })
         .build(app)
         .map_err(|error| error.to_string())?;
-    let quit = MenuItemBuilder::with_id("pet-quit", if english { "Quit Monkex" } else { "退出 Monkex" })
+    let quit_label = if WORKBUDDY { if english { "Quit Monkex WorkBuddy" } else { "退出 Monkex WorkBuddy" } }
+        else if english { "Quit Monkex" } else { "退出 Monkex" };
+    let quit = MenuItemBuilder::with_id("pet-quit", quit_label)
         .build(app)
         .map_err(|error| error.to_string())?;
     let menu = MenuBuilder::new(app)
@@ -491,7 +499,7 @@ fn backend_is_ready() -> bool {
     let _ = stream.set_read_timeout(Some(Duration::from_millis(420)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(220)));
     if stream
-        .write_all(b"GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:8766\r\nConnection: close\r\n\r\n")
+        .write_all(format!("GET /api/health HTTP/1.1\r\nHost: {BACKEND_HOST}:{BACKEND_PORT}\r\nConnection: close\r\n\r\n").as_bytes())
         .is_err()
     {
         return false;
@@ -499,7 +507,7 @@ fn backend_is_ready() -> bool {
     let mut response = String::new();
     stream.read_to_string(&mut response).is_ok()
         && response.contains("200 OK")
-        && response.contains("\"execution_mode\":\"codex_supervised\"")
+        && response.contains(&format!("\"execution_mode\":\"{EXECUTION_MODE}\""))
 }
 
 fn start_backend(app: &tauri::AppHandle) -> Result<Option<Child>, String> {
@@ -541,7 +549,7 @@ fn start_backend(app: &tauri::AppHandle) -> Result<Option<Child>, String> {
         command.process_group(0);
     }
     let mut child = command
-        .args(["--port", "8766"])
+        .args(["--port", &BACKEND_PORT.to_string(), "--provider", PROVIDER])
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
@@ -620,7 +628,8 @@ fn position_initial_window(window: &WebviewWindow) {
     };
     let area = monitor.work_area();
     let margin = (WINDOW_MARGIN * monitor.scale_factor()).round() as i32;
-    let x = area.position.x + area.size.width as i32 - size.width as i32 - margin;
+    let offset = if WORKBUDDY { (94.0 * monitor.scale_factor()).round() as i32 } else { 0 };
+    let x = (area.position.x + area.size.width as i32 - size.width as i32 - margin - offset).max(area.position.x);
     let y = area.position.y + area.size.height as i32 - size.height as i32 - margin;
     let _ = window.set_position(PhysicalPosition::new(x, y));
 }
@@ -854,7 +863,7 @@ mod tests {
     }
     #[test]
     fn reminder_commands_require_the_exact_local_page_and_window() {
-        let url = tauri::Url::parse("http://127.0.0.1:8766/shell/reminders.html?lang=en").unwrap();
+        let url = tauri::Url::parse(&format!("http://127.0.0.1:{BACKEND_PORT}/shell/reminders.html?lang=en")).unwrap();
         assert!(reminder_context_allowed("input-reminders", &url));
         assert!(!reminder_context_allowed("main", &url));
         for value in ["http://127.0.0.1:8766/shell/index.html", "http://127.0.0.1:8786/shell/reminders.html", "https://example.com/shell/reminders.html"] {

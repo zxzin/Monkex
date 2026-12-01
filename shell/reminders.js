@@ -5,6 +5,11 @@
     zh:{heading:"需要你回复",reply:n=>`待回复 · ${n} 问`,stale:"待同步",opening:"正在打开…",opened:"已打开 Codex",changed:"提醒已更新，请重新查看",failed:"打开失败 · 点击重试",unavailable:"等待桌面连接",empty:"当前没有待回复任务",previous:"上一页提醒",next:"下一页提醒",pages:(p,n,total)=>`${p} / ${n} · ${total} 项`,action:"在 Codex 中查看并回复",go:"查看",retry:"重试"},
     en:{heading:"Needs reply",reply:n=>`${n} ${n===1?'question':'questions'} to reply`,stale:"Pending sync",opening:"Opening…",opened:"Opened in Codex",changed:"Reminder changed · Check again",failed:"Couldn't open · Retry",unavailable:"Waiting for desktop",empty:"No pending replies",previous:"Previous reminders",next:"Next reminders",pages:(p,n,total)=>`${p} / ${n} · ${total} tasks`,action:"View and reply in Codex",go:"View",retry:"Retry"}
   };
+  if(scope.MONKEX_PROVIDER?.id==="workbuddy"){
+    for(const copy of Object.values(COPY))for(const key of Object.keys(copy)){
+      if(typeof copy[key]==="string")copy[key]=copy[key].replace(/Codex/g,"WorkBuddy");
+    }
+  }
   function targetKey(item){return JSON.stringify([item.thread_id,item.turn_id,item.question_id]);}
   function reminderContentWidth(widths){
     const valid=(Array.isArray(widths)?widths:[]).filter(value=>Number.isFinite(value)&&value>=0);

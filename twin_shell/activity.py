@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from pathlib import Path
 import time
 from typing import Any
 
@@ -11,6 +12,8 @@ from .runtime_observer import apply_runtime
 from .token_meter import aggregate_project_tokens
 from .input_requests import InputRequests, unknown_input
 from .usage_frequency import unknown_frequency
+from .read_receipts import result_is_unread
+from .subagents import snapshot as subagent_snapshot
 
 
 SOURCES = ["cli", "vscode", "exec", "appServer", "unknown"]
@@ -118,7 +121,7 @@ class ActivityFeed:
             if entry != old:
                 ledger[card["id"]] = entry
                 shell._save_state()
-            card["unread"] = bool(entry.get("result_version") and entry.get("result_version") != entry.get("ack_version"))
+            card["unread"] = result_is_unread(entry)
             card["pending_result_version"] = entry.get("result_version") if card["unread"] else None
 
     def acknowledge(self, thread_id: str, version: str) -> dict[str, Any]:
@@ -127,13 +130,18 @@ class ActivityFeed:
             entry = shell._state["observations"].get(thread_id, {})
             if not version or entry.get("result_version") != version:
                 raise ValueError("结果已更新，请重新查看后再标记")
+            previous_entry = deepcopy(entry)
+            previous_harvest = deepcopy(shell._state.get("weekly_harvest"))
             harvest = shell.weekly_harvest()
             if entry.get("ack_version") != version:
-                previous_entry = deepcopy(entry)
-                previous_harvest = deepcopy(shell._state.get("weekly_harvest"))
                 harvest["count"] += 1
-                entry["ack_version"] = version
                 shell._state["weekly_harvest"] = harvest
+            entry["ack_version"] = version
+            if shell.codex_read_receipts:
+                shell.codex_read_receipts.record_local_view(thread_id, version, entry)
+            else:
+                entry.pop("codex_unread_version", None)
+            if entry != previous_entry or shell._state.get("weekly_harvest") != previous_harvest:
                 try:
                     shell._save_state()
                 except Exception:
@@ -170,7 +178,7 @@ class ActivityFeed:
         cutoff = time.time() - 7 * 86400
         with shell._state_lock:
             pending_ids = {key for key, entry in shell._state["observations"].items()
-                           if entry.get("result_version") and entry.get("result_version") != entry.get("ack_version")
+                           if result_is_unread(entry)
                            and (entry.get("result_completed_at") or 0) >= cutoff}
         missing_ids = [key for key, (_, payload) in list(self.cache.items()) if key not in seen
                        and (payload["card"].get("status") == "running" or key in pending_ids)]
@@ -204,7 +212,7 @@ class ActivityFeed:
                 if evidence.get("status") == "running" or (evidence.get("event_at") or 0) >= cutoff:
                     hydrate_ids.add(raw["id"])
         with shell._state_lock:
-            hydrate_ids.update(k for k, v in shell._state["observations"].items() if v.get("result_version") != v.get("ack_version"))
+            hydrate_ids.update(k for k, v in shell._state["observations"].items() if result_is_unread(v))
         def row(raw: dict[str, Any]) -> dict[str, Any]:
             thread_id = raw["id"]
             if thread_id in hydrate_ids:
@@ -240,8 +248,14 @@ class ActivityFeed:
                 if shell.codex_read_receipts.reconcile(shell._state["observations"], rows):
                     shell._save_state()
         rows.sort(key=lambda r: r.get("updated_at") or 0, reverse=True)
+        # Join child telemetry only after collecting the regular task cards.
+        # Child threads remain absent from the top-level board and its counts.
+        codex_home = getattr(shell.runtime_observer, "root", None)
+        subagents = subagent_snapshot(codex_home, rows) if isinstance(codex_home, Path) else {}
         self.project_tokens = aggregate_project_tokens(rows)
         for card in rows:
+            if card["id"] in subagents:
+                card["subagents"] = subagents[card["id"]]
             card["project_tokens"] = deepcopy(self.project_tokens.get(card.get("cwd")))
         runtime = "local_events" if shell.runtime_observer and not shell.runtime_observer.error else "unconfirmed"
         return {"threads": rows, "next_cursor": cursor, "coverage": {"listed": len(rows), "recent_detail_limit": 40, "detail_window_days": 7, "complete_listing": cursor is None, "external_runtime": runtime}, "health": shell.health()}

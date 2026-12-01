@@ -45,9 +45,9 @@ assert.match(html,/<div id="greetMonkey"/,'avatar is a display and weekly counte
 const elements=new Map(),styles={},timers=new Map(),modes=[],writes=[],calls=[];let timerId=0;
 const $=id=>{if(!elements.has(id))elements.set(id,{hidden:true,value:'',offsetHeight:id==='systemBanner'?112:id==='quotaDetails'?80:0,focus(){this.focused=true;},setAttribute(k,v){this[k]=v;}});return elements.get(id);};
 const state={threads:[],mode:'compact',petMode:true,pinned:false,boardSize:0,selectionRevision:0,autoCollapseTimer:null,hoverCollapseTimer:null,pointerInside:false,navigation:{pending:null,navigate:async()=>true}};
-const ctx={state,$,clearTimeout:id=>timers.delete(id),setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;},
+const ctx={state,$,setSourcePickerOpen(open){$('sourceSwitch').hidden=!open;},clearTimeout:id=>timers.delete(id),setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;},
   document:{documentElement:{style:{setProperty:(k,v)=>styles[k]=v}}},localStorage:{setItem:(...args)=>writes.push(args)},
-  filtered:()=>Array.from({length:3}),projectGroups:cards=>[{cards}],renderList(){},mode:value=>{state.mode=value;modes.push(value);},
+  filtered:()=>Array.from({length:3}),flatTaskView:()=>false,projectGroups:cards=>[{cards}],renderList(){},mode:value=>{state.mode=value;modes.push(value);},
   invokeDesktop:(name,args)=>{calls.push({name,args});return Promise.resolve();}};
 vm.createContext(ctx);
 vm.runInContext(source.slice(source.indexOf('function boardHeight('),source.indexOf('function bind(')),ctx);
@@ -78,7 +78,8 @@ vm.runInContext(source.slice(source.indexOf('function boardHeight('),source.inde
   state.petMode=false;await ctx.selectThread('a');assert.equal(timers.size,0,'browser preview stays open');
   const lost={detail:{focused:false}};
   ctx.onWindowFocus(lost);assert.equal(state.mode,'compact','browser stays open');
-  state.petMode=true;state.pinned=true;ctx.onWindowFocus(lost);assert.equal(state.mode,'compact','pinned board survives native blur');
+  state.petMode=true;state.pinned=true;$('sourceSwitch').hidden=false;ctx.onWindowFocus(lost);
+  assert.equal(state.mode,'compact','pinned board survives native blur');assert.ok($('sourceSwitch').hidden,'native blur also dismisses a pinned board’s source menu');
   state.pinned=false;ctx.onWindowFocus({detail:{focused:true}});assert.equal(state.mode,'compact','gaining focus keeps board open');
   ctx.onWindowFocus({});assert.equal(state.mode,'compact','DOM control focus is not native focus loss');
   state.navigation.pending='a';ctx.onWindowFocus(lost);assert.equal(state.mode,'compact','navigation keeps ownership of acknowledgement and failure feedback');

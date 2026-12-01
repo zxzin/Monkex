@@ -1,7 +1,63 @@
 # Changelog
 
+## Source update · 2026-12-01
+
+Current `main` source snapshot; package metadata remains `0.1.2`. This update creates no release tag or public installer. Public downloads remain the separate `v0.1.2 Preview` release from 2026-09-09 (checked 2026-12-01).
+
+### 本次源码更新
+
+- **双端看板：** 支持 Codex、反重力及双端视图；紫色区分 Codex，蓝色区分反重力，保留猴子、香蕉与树的任务状态语言。
+- **额度自动同步：** macOS 通过已登录的 Antigravity CLI 获取 Gemini、Claude/GPT 的本周和 5 小时剩余额度，关闭设置页仍可更新。双端采用紧凑额度账本，五项读数与各自重置时间直接可见；两个单端视图保留原用量布局。
+- **任务切换与已读：** 常用对话按近期有效打开次数加权，最近打开按时间倒序去重；Codex 内查看对话后的原生已读状态同步到看板。反重力按任务 ID 跳回原对话，需要 macOS 辅助功能权限。
+- **子 Agent：** 任务标题后用绿猴显示运行数、灰猴显示过去 24 小时内确认停止数，悬停保留历史总数。
+- **界面收紧：** 来源选择移至名称下的小按钮，优化头像数字徽标、标题和按钮间距；保留窄屏中英文布局与键盘操作。
+- **范围说明：** WorkBuddy 保留独立预览源码；当前主看板支持 Codex 与反重力。反重力集成仅支持 macOS，Windows 原生集成与新安装包发布另行验证。
+
+### Validation
+
+- All 22 standalone frontend test files pass.
+- Python discovery: 350 tests, 349 passed and one Windows-only check skipped on macOS.
+- Dual-board and subagent browser regressions each pass eight Chinese/English × 300/344px × 1×/2× layouts with synthetic data. The combined ledger is 88px high; header spacing and independent single-source layouts remain covered.
+- CI discovers all Python test files, including the CLI quota adapter and isolated WorkBuddy preview; the symlink fixture skips only when a Windows runner lacks symbolic-link privilege.
+- Local tests cover quota parsing/freshness, source isolation, navigation/read-state races, frequent/recent ordering, subagent lifecycle and WorkBuddy preview isolation. Installer build and platform-specific desktop validation retain their separate status.
+
+The dated entries below retain the development history; the summary above describes this source snapshot.
+
+## Local header-spacing polish · 2026-11-30
+
+- Account for the harvest badge's painted overhang when spacing the mascot and source selector. Keep a clear 7px gap after the badge and 3px between the wordmark and source button.
+- Preserve header height, source-menu behavior, quota layouts and task data; retain readable narrow Chinese and English toolbars.
+
+## Unreleased — 2026-11-30
+
+- Move source selection beneath the Monkex wordmark into an anchored, keyboard-accessible menu. Align combined-view quota in weekly and 5-hour rows across Codex, Gemini and Claude/GPT, with all five reset times visible. Preserve the original single-client quota layouts and existing data synchronization.
+- Show direct Codex subagent counts after each task title: outlined green for running and gray for confirmed stops in the last 24 hours. The card tooltip retains the recorded conversation total even after a gray badge expires. Read local metadata within the normal feed refresh and keep unconfirmed states separate.
+- Restore the pre-dual weekly quota button and balance row in the Codex-only view. Combined and Antigravity-only views retain their current quota displays.
+- Sync the Unread board with the sidebar dot list stored in Codex Desktop's local SQLite settings. Opening a completed chat in Codex clears its Monkex reminder on the next sync and leaves open counts and harvests unchanged. Older JSON-only installations remain supported.
+
+## Unreleased — 2026-11-27
+
+- Use separate purple and blue quota cards in the combined view. The five meters show the Codex weekly balance and both Antigravity model groups’ 5-hour and weekly balances, each with its own reset time. The two single-client views retain their original compact strips. Select a source to open its details.
+- On macOS, sync Antigravity quota from the signed Google CLI's built-in `/usage` command while Settings is closed. The expanded card identifies the source, last successful sample, and each model group's quota windows. The desktop Models page remains a fallback.
+- Add a combined board and individual Codex/Antigravity views. Purple and blue card outlines identify the source; yellow/green fills, bananas, monkey and tree retain their existing meanings.
+- Read the macOS Antigravity sidebar and visible model-quota panel using public accessibility controls. Revalidate the original conversation link and verify its ID after navigation. Keep Codex receipts, health and navigation isolated. See [scope and permissions](docs/DUAL_BOARD.md).
+
+## Unreleased — 2026-11-02
+
+- Rank Codex Frequent by successful local Monkex opens, using seven-day recency weights, independently of read and runtime status. Preserve real run telemetry for admission and cold-start fallback. Replace the third tab with a flat, deduplicated Recent opens history without a four-row limit.
+- Persist content-free task/time/order metadata across restarts. Coalesce adjacent same-task opens within two seconds, count A→B→A independently, and keep failed dispatches out. Card and exact pending-input navigation share the recorder; statistics-save failures preserve successful navigation and roll back the ledger.
+- Let opens or runs renew the 72-hour Frequent window while retaining unread, pending-reply and active work. Keep unread receipts, one harvest per result and the independent WorkBuddy preview contract. Isolate delayed poll responses from newer navigation metadata; cover fifth/sixth opens, re-entry, state-stable ordering and bilingual compact rows.
+
+## Unreleased — 2026-10-31
+
+- Admit Codex conversations after one observed run within 72 hours. Keep unread results, pending replies and running/pending-sync tasks even while frequency is unavailable, making Frequent a superset of Unread. Retire viewed ended conversations after 72 hours without another run and re-admit on a new run; preserve original chats, read receipts, harvest and seven-day weighted ranking. Show unavailable protected counts as Counting and cover rolling boundaries, resolution and re-entry. Keep the independent WorkBuddy preview's admission policy unchanged.
+- Give running conversations a separate Frequent priority above viewed ended conversations. Preserve completed-unread and pending-reply priority, weighted frequency within each tier, and active priority through temporary sync gaps. Add start/end transition and offline-order regressions.
+- Keep an explicitly viewed Codex result read across polling and restarts. Bind the native unread observation cursor to its account/host scope and exact result version; unchanged snapshots preserve the newer view, while new results and later observed native unread transitions remain eligible.
+- Publish feed rows against the latest durable read receipts and discard browser responses started before a successful view. Preserve one harvest per result, failed-save rollback, pending-input navigation and legacy read-state compatibility. Add focused backend and bilingual polling-race regressions.
+
 ## Unreleased — 2026-10-30
 
+- Add an independent local WorkBuddy preview with a read-only SQLite/transcript adapter, native unread flags, deduplicated submission frequency, structured AskUserQuestion reminders and existing-chat navigation. Isolate its application identity, origin, local state and native capabilities from Codex; hide unsupported quota and network-score fields. Preserve the existing Codex profile. Document the macOS 5.9.3 compatibility baseline and pending Windows/cloud/live-transition validation.
 - Reorganize navigation as Unread, Frequent and Recent, with Frequent in the middle. Unread includes running tasks, pending replies and unread results from the past 24 hours; Recent includes tasks active in the past 24 hours, including read results.
 - Replace the 7 days history view with Frequent, using distinct Codex runs in a rolling seven-day window with a two-run threshold. Deduplicate structured run-start events by turn ID, including runs started directly in Codex. Conversation navigation remains independent of frequency; tools, Token reports, steering and reconnects within a turn share one run.
 - Use one global Frequent list without project sections. Rank completed unread results before pending replies and other conversations, then sort within each tier by weighted runs, active days, run count, latest run, recent activity and stable task identifier. Apply weights of 3 for runs in the latest 24 hours, 2 for 1–3 days and 1 for 3–7 days. Active days use rolling 24-hour periods. Preserve project grouping in Unread and Recent.

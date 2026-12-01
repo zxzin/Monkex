@@ -19,14 +19,28 @@ WEB_FILES = ["index.html", "styles.css", "app.js", "banana-tree.js", "read-play.
     "assets/monkey-run-2026-09-07/run-atlas.png"]
 
 
+def build_antigravity_access(output):
+    """Compile the macOS-only, non-prompting Accessibility reader."""
+    sources = sorted((ROOT / "twin_shell" / "antigravity_native").glob("*.swift"))
+    destination = output / "monkex-antigravity-access"
+    output.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["xcrun", "swiftc", "-O", *map(str, sources), "-o", str(destination)], check=True)
+    return destination
+
+
 def main():
+    output = ROOT / "build/monkex"
+    if sys.argv[1:] == ["--antigravity-helper-only"] and sys.platform == "darwin":
+        print(build_antigravity_access(output))
+        return
     subprocess.run(["node", str(ROOT / "scripts/build_monkex_english.mjs"), "--app-only"], check=True)
     native = ROOT / "desktop_shell/src-tauri"
-    output = ROOT / "build/monkex"
     output.mkdir(parents=True, exist_ok=True)
     triple = next(line.split(": ", 1)[1] for line in subprocess.check_output(
         ["rustc", "-vV"], text=True).splitlines() if line.startswith("host:"))
-    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
+    mac_resources = (["--add-binary", str(build_antigravity_access(output)) + ":."]
+                     if sys.platform == "darwin" else [])
+    subprocess.run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", *mac_resources,
         "--name", "monkex-backend", "--paths", str(ROOT), "--exclude-module", "twin_core",
         "--distpath", str(output / "dist"), "--workpath", str(output / "work"),
         "--specpath", str(output), str(ROOT / "scripts/work_twin_shell.py")], check=True)

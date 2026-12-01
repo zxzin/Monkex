@@ -1,8 +1,10 @@
+from contextlib import closing
 from copy import deepcopy
 from datetime import datetime
 import importlib.util
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -47,6 +49,16 @@ class FeedClient:
                 raise TimeoutError("模拟回执超时")
             return {"result": {"turn": {"id": "sent-turn", "status": "inProgress"}, "turnId": "sent-turn"}}
         return {"result": {}}
+
+
+def create_receipt_store(db):
+    db.execute("CREATE TABLE settings(scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope,key)) WITHOUT ROWID")
+
+
+def write_receipt_set(db, ids):
+    state = {"version": 1, "unreadByIdentity": {"fixture-account": {"local:" + "a" * 64: ids}}}
+    db.execute("INSERT OR REPLACE INTO settings VALUES(?,?,?)",
+               ("global", "electron-thread-read-state-v1", json.dumps(state)))
 
 
 class CodexReadReceiptTests(unittest.TestCase):
@@ -121,6 +133,27 @@ class CodexReadReceiptTests(unittest.TestCase):
     def modern_snapshot(self, ids):
         self.adapter.path.write_text(json.dumps({"electron-thread-read-state-v1": {
             "version": 1, "unreadByIdentity": {"identity": {"local:" + "a" * 64: ids}}}}), encoding="utf-8")
+
+    def test_sqlite_unknown_state_keeps_receipts_despite_frozen_json(self):
+        self.modern_snapshot([])
+        with closing(sqlite3.connect(self.adapter.database)) as db:
+            create_receipt_store(db)
+            for value in (None, "{", "null", '{"version":2}', '{"version":1,"unreadByIdentity":{}}'):
+                if value is not None:
+                    db.execute("INSERT OR REPLACE INTO settings VALUES(?,?,?)",
+                               ("global", "electron-thread-read-state-v1", value))
+                    db.commit()
+                with self.subTest(value=value):
+                    self.assertFalse(self.adapter.reconcile(self.ledger, self.cards))
+                    self.assertFalse(self.adapter.authoritative)
+                    self.assertTrue(self.cards[0]["unread"])
+                    self.assertNotIn("ack_version", self.ledger["thread-0"])
+            write_receipt_set(db, ["thread-0"])
+            db.commit()
+            db.execute("BEGIN EXCLUSIVE")
+            self.assertIsNone(self.adapter.snapshot())
+            db.rollback()
+            self.assertEqual(self.adapter.snapshot(), {"thread-0"})
 
     def test_current_codex_blue_dot_is_authoritative_on_first_sync(self):
         self.modern_snapshot([])
@@ -263,6 +296,133 @@ class ActivityTests(unittest.TestCase):
         self.assertFalse(self.shell.list_threads()["threads"][0]["unread"])
         self.assertFalse(self.shell.list_threads()["threads"][0]["unread"])
         self.assertEqual(json.loads(self.shell.state_path.read_text())["observations"]["thread-0"]["ack_version"], self.shell.read_thread("thread-0")["card"]["result_version"])
+
+    def test_native_sqlite_click_reaches_cached_board_without_harvest(self):
+        self.modern_read_source(["thread-0"])  # frozen JSON left by migration
+        adapter = self.shell.codex_read_receipts
+        with closing(sqlite3.connect(adapter.database)) as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA wal_autocheckpoint=0")
+            create_receipt_store(db)
+            write_receipt_set(db, ["thread-0"])
+            db.commit()
+            first = self.shell.list_threads()["threads"][0]
+            self.assertTrue(first["unread"])
+            write_receipt_set(db, [])
+            self.assertTrue(self.shell.list_threads()["threads"][0]["unread"])
+            db.commit()  # Codex persisted the click, without changing its thread.
+            board = self.shell.list_threads()
+            self.assertFalse(board["threads"][0]["unread"])
+            self.assertIsNone(board["threads"][0]["pending_result_version"])
+            self.assertEqual(board["weekly_harvest"]["count"], 0)
+            self.assertEqual(self.shell._state["observations"]["thread-0"]["ack_version"], first["result_version"])
+            write_receipt_set(db, ["thread-0"])
+            db.commit()
+            self.assertTrue(self.shell.list_threads()["threads"][0]["unread"])
+
+    def modern_read_source(self, ids):
+        from twin_shell.read_receipts import CodexReadReceipts
+        self.shell.codex_read_receipts = CodexReadReceipts(self.root)
+        self.shell.codex_read_receipts.path.write_text(json.dumps({
+            "electron-thread-read-state-v1": {"version": 1, "unreadByIdentity": {
+                "fixture-account": {"local:" + "a" * 64: ids}}}}), encoding="utf-8")
+
+    def test_local_read_survives_unchanged_native_blue_dot_and_restart(self):
+        self.modern_read_source(["thread-0"])
+        card = self.shell.list_threads()["threads"][0]
+        self.assertTrue(card["unread"])
+        version = card["pending_result_version"]
+        self.shell.acknowledge_result("thread-0", version)
+        for _ in range(3):
+            current = self.shell.list_threads()["threads"][0]
+            self.assertFalse(current["unread"], "unchanged native snapshot preserves a newer explicit view")
+            self.assertIsNone(current["pending_result_version"])
+        restored = WorkTwinShell(state_path=self.shell.state_path, client=self.client)
+        restored.codex_read_receipts = self.shell.codex_read_receipts
+        self.assertFalse(restored.list_threads()["threads"][0]["unread"])
+        self.assertEqual(restored.weekly_harvest()["count"], 1)
+
+    def test_local_read_establishes_native_cursor_before_first_feed_reconcile(self):
+        self.modern_read_source(["thread-0"])
+        card = self.shell.read_thread("thread-0")["card"]
+        self.shell.acknowledge_result("thread-0", card["pending_result_version"])
+        self.assertFalse(self.shell.list_threads()["threads"][0]["unread"])
+
+    def test_native_unread_transition_after_local_view_is_respected_once(self):
+        self.modern_read_source(["thread-0"])
+        version = self.shell.list_threads()["threads"][0]["pending_result_version"]
+        self.shell.acknowledge_result("thread-0", version)
+        self.modern_read_source([])
+        self.assertFalse(self.shell.list_threads()["threads"][0]["unread"])
+        self.modern_read_source(["thread-0"])
+        self.assertTrue(self.shell.list_threads()["threads"][0]["unread"])
+        self.shell.acknowledge_result("thread-0", version)
+        self.assertFalse(self.shell.list_threads()["threads"][0]["unread"])
+        self.assertEqual(self.shell.weekly_harvest()["count"], 1, "one result contributes one banana")
+
+    def test_local_read_preserves_new_result_with_existing_native_blue_dot(self):
+        self.modern_read_source(["thread-0"])
+        version = self.shell.list_threads()["threads"][0]["pending_result_version"]
+        self.shell.acknowledge_result("thread-0", version)
+        self.client.turns = [turn("turn-new", text="A newly completed result")]
+        self.shell.feed.cache.clear()
+        current = self.shell.list_threads()["threads"][0]
+        self.assertNotEqual(current["pending_result_version"], version)
+        self.assertTrue(current["unread"])
+
+    def test_feed_publish_rebases_a_read_saved_after_collection(self):
+        self.modern_read_source(["thread-0"])
+        collect = self.shell.feed.collect
+        def collect_then_view():
+            result = collect()
+            self.shell.acknowledge_result("thread-0", result["threads"][0]["pending_result_version"])
+            self.shell._stop_event.set()
+            return result
+        with mock.patch.object(self.shell.feed, "collect", side_effect=collect_then_view):
+            self.shell._feed_loop()
+        self.assertFalse(self.shell._feed_snapshot["threads"][0]["unread"],
+                         "a collected old row cannot replace a newer saved read receipt")
+
+    def test_native_unread_receipt_survives_temporarily_unavailable_source(self):
+        self.modern_read_source([])
+        self.assertFalse(self.shell.list_threads()["threads"][0]["unread"])
+        self.modern_read_source(["thread-0"])
+        self.assertTrue(self.shell.list_threads()["threads"][0]["unread"])
+        self.shell.codex_read_receipts.path.write_text("{}", encoding="utf-8")
+        self.assertTrue(self.shell.list_threads()["threads"][0]["unread"])
+
+    def test_local_view_save_failure_restores_native_receipt(self):
+        self.modern_read_source(["thread-0"])
+        version = self.shell.list_threads()["threads"][0]["pending_result_version"]
+        before = deepcopy(self.shell._state["observations"]["thread-0"])
+        with mock.patch.object(self.shell, "_save_state", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.shell.acknowledge_result("thread-0", version)
+        self.assertEqual(self.shell._state["observations"]["thread-0"], before)
+        self.assertTrue(self.shell.list_threads()["threads"][0]["unread"])
+        self.assertEqual(self.shell.weekly_harvest()["count"], 0)
+
+    def test_new_native_scope_retains_its_own_unread_state(self):
+        self.modern_read_source(["thread-0"])
+        version = self.shell.list_threads()["threads"][0]["pending_result_version"]
+        self.shell.acknowledge_result("thread-0", version)
+        path = self.shell.codex_read_receipts.path
+        payload = json.loads(path.read_text())
+        identities = payload["electron-thread-read-state-v1"]["unreadByIdentity"]
+        identities["another-fixture-account"] = identities.pop("fixture-account")
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        self.assertTrue(self.shell.list_threads()["threads"][0]["unread"])
+
+    def test_legacy_source_replaces_modern_cursor_without_replaying_a_view(self):
+        self.modern_read_source(["thread-0"])
+        version = self.shell.list_threads()["threads"][0]["pending_result_version"]
+        self.shell.acknowledge_result("thread-0", version)
+        self.shell.codex_read_receipts.path.write_text(json.dumps({
+            "electron-persisted-atom-state": {"unread-thread-ids-by-host-v1": {"local": ["thread-0"]}}}))
+        self.assertFalse(self.shell.list_threads()["threads"][0]["unread"])
+        self.assertNotIn("codex_read_cursor", self.shell._state["observations"]["thread-0"])
+        self.shell.codex_read_receipts.path.write_text("{}", encoding="utf-8")
+        self.assertFalse(self.shell.list_threads()["threads"][0]["unread"])
 
     def test_external_in_progress_is_not_confirmed_live(self):
         card = describe({"status": {"type": "notLoaded"}}, [{"id": "t", "status": "inProgress", "items": []}], owned=False)

@@ -184,14 +184,15 @@ class ObserverFrequencyTests(unittest.TestCase):
         self.observer.refresh(["thread"])
         self.assertEqual(self.observer.frequency_snapshot("thread")["run_count"], 1)
 
-    def test_opening_conversation_does_not_change_frequency_or_state(self):
+    def test_opening_conversation_only_updates_navigation_not_run_or_result_state(self):
         shell = WorkTwinShell(state_path=self.root/"shell.json", client=Mock(running=True))
         shell.client.request.return_value = {"result":{"thread":{"id":"thread"}}}
-        before = json.dumps(shell._state,sort_keys=True)
+        before = json.dumps({k: v for k, v in shell._state.items() if k != "navigation_history_v1"},sort_keys=True)
         with patch("twin_shell.orchestrator.open_codex_thread"):
             shell.open_thread("thread")
-        self.assertEqual(json.dumps(shell._state,sort_keys=True), before)
-        self.assertFalse(shell.state_path.exists())
+        self.assertEqual(json.dumps({k: v for k, v in shell._state.items() if k != "navigation_history_v1"},sort_keys=True), before)
+        self.assertEqual(shell.navigation_snapshot("thread")["open_count"], 1)
+        self.assertTrue(shell.state_path.exists())
 
     def test_obsolete_click_ledger_is_retired_without_rewriting_other_state(self):
         state = self.root/"shell.json"

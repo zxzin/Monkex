@@ -16,13 +16,14 @@ from typing import Any
 
 
 from .app_server import AppServerClient, AppServerError, CodexNotFoundError
-from .read_receipts import CodexReadReceipts
+from .read_receipts import CodexReadReceipts, result_is_unread
 from .activity import ActivityFeed
 from .runtime_observer import LocalRuntimeObserver
 from .diagnostics import ConnectionMonitor, runtime_diagnostics
 from .weekly_quota import weekly_quota, primary_usage, quota_details
 from .platform_support import data_directory, open_codex_thread
-from . import usage_frequency
+from . import usage_frequency, navigation_history
+from .companion_feed import AntigravityFeed, empty_quota
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -102,6 +103,7 @@ class WorkTwinShell:
         usage_poll_seconds: float = 30.0,
         runtime_observer: LocalRuntimeObserver | None = None,
         connection_monitor: ConnectionMonitor | None = None,
+        antigravity: AntigravityFeed | None = None,
     ) -> None:
         self.state_path = state_path.expanduser().resolve()
         self.events = EventHub()
@@ -131,8 +133,13 @@ class WorkTwinShell:
         self.feed = ActivityFeed(self)
         # Fixture clients never initiate public probes unless explicitly injected.
         self.connection_monitor = connection_monitor or (ConnectionMonitor() if client is None else None)
+        self.antigravity = antigravity
+        if self.antigravity is None and client is None and os.getenv("MONKEX_DISABLE_ANTIGRAVITY") != "1":
+            self.antigravity = AntigravityFeed()
 
     def start(self) -> None:
+        if self.antigravity:
+            self.antigravity.start()
         try:
             self.client.start()
         except (AppServerError, OSError):
@@ -152,6 +159,8 @@ class WorkTwinShell:
 
     def close(self) -> None:
         self._stop_event.set()
+        if self.antigravity:
+            self.antigravity.close()
         if self.connection_monitor:
             self.connection_monitor.close()
         self.client.close()
@@ -366,9 +375,7 @@ class WorkTwinShell:
     def list_threads(self, *, limit: int = 60) -> dict[str, Any]:
         if self._feed_thread is None:
             with self._sync_lock:
-                with self._feed_lock:
-                    self._feed_snapshot = self.feed.collect()
-                    self._feed_at = time.time()
+                self._publish_feed(self.feed.collect())
         with self._feed_lock:
             result = deepcopy(self._feed_snapshot)
         result["health"] = self.health()
@@ -382,16 +389,37 @@ class WorkTwinShell:
                 if card.get("status") == "running":
                     card.update(status="unknown", last_observed_status="running", sync_pending=True,
                                 stage="状态待同步", can_send=False, can_interrupt=False)
+        companion = (self.antigravity.snapshot() if self.antigravity else
+                     {"state": "unavailable", "threads": [], "quota": empty_quota("unavailable")})
+        threads = result.setdefault("threads", [])
+        for card in threads:
+            card["provider"] = "codex"
+        threads.extend(companion.pop("threads"))
+        result["antigravity"] = companion
+        with self._state_lock:
+            now = time.time()
+            for card in threads:
+                card["navigation"] = navigation_history.snapshot(self._state["navigation_history_v1"], card.get("id"), now)
         return result
+
+    def _publish_feed(self, result: dict[str, Any]) -> None:
+        # Collection can overlap a successful view. Publish the latest durable
+        # receipt atomically with the row snapshot, preserving that newer view.
+        with self._state_lock, self._feed_lock:
+            for card in result.get("threads", []):
+                entry = self._state["observations"].get(card.get("id"))
+                if entry:
+                    card["unread"] = result_is_unread(entry)
+                    card["pending_result_version"] = entry.get("result_version") if card["unread"] else None
+            self._feed_snapshot = result
+            self._feed_at = time.time()
 
     def _feed_loop(self) -> None:
         while not self._stop_event.is_set():
             try:
                 with self._sync_lock:
                     result = self.feed.collect()
-                with self._feed_lock:
-                    self._feed_snapshot = result
-                    self._feed_at = time.time()
+                self._publish_feed(result)
                 if self.connection_monitor and any(card.get("status") == "running" for card in result.get("threads", [])):
                     self.connection_monitor.request_check()
                 self.events.publish({"type": "feed_updated", "at": _utc_now()})
@@ -405,9 +433,32 @@ class WorkTwinShell:
             self._stop_event.wait(8)
 
     def read_thread(self, thread_id: str) -> dict[str, Any]:
-        return self.feed.detail(thread_id, force=True)
+        result = self.feed.detail(thread_id, force=True)
+        result["card"]["navigation"] = self.navigation_snapshot(thread_id)
+        return result
+
+    def navigation_snapshot(self, thread_id: str) -> dict[str, Any]:
+        with self._state_lock:
+            return navigation_history.snapshot(self._state["navigation_history_v1"], thread_id, time.time())
+
+    def _record_navigation(self, thread_id: str) -> dict[str, Any]:
+        with self._state_lock:
+            previous = deepcopy(self._state["navigation_history_v1"])
+            now = time.time()
+            changed = navigation_history.record(self._state["navigation_history_v1"], thread_id, now)
+            saved = True
+            try:
+                if changed:
+                    self._save_state()
+            except OSError:
+                self._state["navigation_history_v1"] = previous
+                saved = False
+            value = navigation_history.snapshot(self._state["navigation_history_v1"], thread_id, now)
+        return {"ok": True, "navigation": value, "navigation_saved": saved}
 
     def acknowledge_result(self, thread_id: str, version: str) -> dict[str, Any]:
+        if isinstance(thread_id, str) and thread_id.startswith("ag:"):
+            raise WorkTwinShellError("反重力对话由原客户端管理")
         harvest = self.feed.acknowledge(thread_id, version)
         with self._feed_lock:
             for card in self._feed_snapshot.get("threads", []):
@@ -417,12 +468,20 @@ class WorkTwinShell:
         return {"ok": True, "weekly_harvest": harvest}
 
     def open_thread(self, thread_id: str) -> dict[str, Any]:
+        if isinstance(thread_id, str) and thread_id.startswith("ag:"):
+            reply = self.antigravity.open(thread_id) if self.antigravity else {}
+            if not isinstance(reply, dict) or reply.get("ok") is not True:
+                raise WorkTwinShellError((reply or {}).get("error") if isinstance(reply, dict) and reply.get("error")
+                                         else "暂时无法定位反重力原对话")
+            return self._record_navigation(thread_id)
         if not usage_frequency.valid_thread_id(thread_id):
             raise WorkTwinShellError("任务 ID 无效")
-        self._result_or_raise(self.client.request("thread/read", {"threadId": thread_id, "includeTurns": False}), "定位原任务")
+        target = self._result_or_raise(self.client.request("thread/read", {"threadId": thread_id, "includeTurns": False}), "定位原任务")
+        if target.get("thread", {}).get("id") != thread_id:
+            raise WorkTwinShellError("任务定位未确认，请刷新后重试")
         # This route is present in the installed desktop application's URL handler.
         open_codex_thread(thread_id)
-        return {"ok": True}
+        return self._record_navigation(thread_id)
 
     def open_input(self, thread_id: str, *, turn_id: Any, question_id: Any) -> dict[str, Any]:
         """Revalidate a bubble's question identity and open its original thread.
@@ -464,7 +523,7 @@ class WorkTwinShell:
             if not pending_input(card, time.time()) or value.get("target") != target:
                 return {"ok": False, "stale": True, "reason": "input_target_changed"}
             open_codex_thread(thread_id)
-        return {"ok": True, "navigation_scope": "thread"}
+        return {**self._record_navigation(thread_id), "navigation_scope": "thread"}
 
     def send_message(
         self, thread_id: str, message: str, *,
@@ -612,6 +671,9 @@ class WorkTwinShell:
                 raise WorkTwinShellError("工作分身壳子状态结构损坏")
         value["settings"].pop("stop_percent", None)
         value.pop("open_frequency", None)
+        # The retired ledger had a different meaning. New opens start with
+        # explicit successful navigation metadata, independently of model runs.
+        value["navigation_history_v1"] = navigation_history.load(value.get("navigation_history_v1"), time.time())
         return value
 
     def _save_state(self) -> None:
@@ -635,6 +697,8 @@ class WorkTwinShell:
             self._usage_lock.release()
 
     def refresh_dashboard(self) -> dict[str, Any]:
+        if self.antigravity:
+            self.antigravity.request_refresh()
         # A manual refresh starts a new app-server session so an account switch
         # is observed immediately. All account-derived snapshots are rebuilt
         # before the response is exposed to the window.
@@ -653,11 +717,15 @@ class WorkTwinShell:
             self.client.start()
             self._refresh_usage()
             result = self.feed.collect()
-            with self._feed_lock:
-                self._feed_snapshot = result
-                self._feed_at = time.time()
+            self._publish_feed(result)
             self.events.publish({"type": "feed_updated", "at": _utc_now()})
         return self.list_threads()
+
+    def refresh_antigravity(self) -> dict[str, Any]:
+        if not self.antigravity:
+            raise WorkTwinShellError("当前实例未启用反重力")
+        self.antigravity.request_refresh()
+        return {"ok": True}
 
     def _read_usage(self) -> dict[str, Any]:
         try:

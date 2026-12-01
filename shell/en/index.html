@@ -26,13 +26,57 @@
   <main class="app-shell" id="appShell">
     <header class="topbar">
       <div id="greetMonkey" class="brand-pet" title="This week's harvest"><span id="brandMonkey" class="monkey-art" data-frame="idle" aria-hidden="true"><img src="/shell/assets/monkey-banana-2026-09-07/gold-chain-monkey.png" alt=""></span></div>
-      <div class="heading" id="dragArea"><h1><span id="viewHeading" title="Monkex · Codex task board">Monkex</span><i id="connectionDot" class="connection-dot" title="Connecting" aria-label="Connecting"></i></h1><span id="connectionText" class="sr-only">Connecting to Codex</span></div>
+      <div class="heading" id="dragArea">
+        <h1><span id="viewHeading" title="Monkex · Codex task board">Monkex</span><i id="connectionDot" class="connection-dot" title="Connecting" aria-label="Connecting"></i></h1><span id="connectionText" class="sr-only">Connecting to Codex</span>
+        <div id="sourcePicker" class="source-picker" hidden>
+          <span id="sourcePickerLabel" class="sr-only">Task source</span>
+          <button id="sourcePickerToggle" class="source-picker-toggle" type="button" data-scope="all" aria-haspopup="menu" aria-controls="sourceSwitch" aria-expanded="false" aria-labelledby="sourcePickerLabel currentTaskSource"><i class="source-mark" aria-hidden="true"></i><span id="currentTaskSource">Both</span><span class="source-picker-hint" aria-hidden="true">· Switch</span></button>
+          <div id="sourceSwitch" class="source-switch" role="menu" aria-labelledby="sourcePickerLabel" hidden>
+            <button type="button" role="menuitemradio" data-scope="all" tabindex="-1" aria-checked="true" title="Show Codex and Antigravity"><i class="source-mark" aria-hidden="true"></i><span class="source-option-label">Both</span></button>
+            <button type="button" role="menuitemradio" data-scope="codex" tabindex="-1" aria-checked="false" title="Show Codex only"><i class="source-mark" aria-hidden="true"></i><span class="source-option-label">Codex</span></button>
+            <button type="button" role="menuitemradio" data-scope="antigravity" tabindex="-1" aria-checked="false" title="Show Antigravity only"><i class="source-mark" aria-hidden="true"></i><span class="source-option-label">Antigravity</span></button>
+          </div>
+        </div>
+      </div>
       <button id="runtimeHealthToggle" class="health-badge" type="button" aria-expanded="false" aria-controls="runtimeHealth" aria-label="Public connection · — · Codex health · Unconfirmed" title="Public connection · — · Codex health · Unconfirmed" data-level="unknown" data-score-level="unknown"><span id="healthFace" class="health-face" data-expression="unknown" aria-hidden="true"></span><span class="health-reading"><strong id="healthBadgeValue">—</strong></span><span id="healthBadgeTier" class="health-caption">Syncing</span><i id="healthRuntimeAlert" class="health-runtime-alert" data-level="unknown" aria-hidden="true"></i></button>
       <span id="weeklyQuota" class="weekly-quota" title="Waiting for weekly quota"><button id="quotaResetToggle" class="quota-reset-toggle" type="button" aria-expanded="false" aria-controls="quotaResetWindows" title="Show quota reset times"><span>Weekly</span><strong id="weeklyRemaining">—</strong></button><button id="quotaCoinButton" class="quota-coin-button" type="button" aria-label="Refresh tasks and quota" title="Click to refresh tasks and quota"><img class="quota-coin" src="/shell/assets/monkex-coins-2026-09-07/banana-coin-v1.png" alt="" aria-hidden="true"></button></span>
       <button id="pinButton" class="pin-button" type="button" aria-pressed="false" aria-label="Pin board" title="Pin board"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pin-shadow" d="M5 21h14" /><g class="pin-art"><path class="pin-needle" d="M12 14v7"/><path class="pin-head" d="M8 3h8v3l-1 1v4l3 3v2H6v-2l3-3V7L8 6z"/><path class="pin-glint" d="M10 5h3"/></g></svg></button>
       <button id="collapseButton" class="icon-button" type="button" aria-label="Collapse to tree" title="Collapse to tree"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button>
     </header>
     <div id="systemBanner" class="system-banner" role="status" hidden></div>
+    <section id="sourcePanel" class="source-panel" aria-label="Task sources and quota" hidden>
+      <div class="source-quotas" role="group" aria-label="Remaining quota">
+        <div class="quota-period-guide dual-copy" aria-hidden="true"><span>Week</span><span>5h</span></div>
+        <button id="codexSummary" type="button" class="source-summary q-codex" data-origin="codex" aria-controls="quotaDetails" aria-expanded="false">
+          <span class="quota-head q-head"><span class="source-name q-name">Codex</span><span id="codexQuotaStatus" class="source-freshness q-last" hidden>Last</span><i class="unfold" aria-hidden="true"></i></span>
+          <span class="q-cell" data-model="codex" data-period="week"><span class="quota-pair q-reading"><span class="scope-period" id="codexQuotaCaption"><abbr class="quota-cycle" title="Week">wk</abbr><span class="q-period dual-copy">Week</span></span><strong class="source-value" id="codexQuotaValue" data-state="unknown">—</strong></span><progress id="codexQuotaValueMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="codexWeeklyReset" class="source-reset-time" aria-label="Reset unknown">—</span></span>
+          <span class="q-cell q-not-applicable dual-copy" data-model="codex" data-period="short" aria-hidden="true">—</span>
+        </button>
+        <button id="agSummary" type="button" class="source-summary q-ag" data-origin="antigravity" aria-controls="agDetails" aria-expanded="false">
+          <span class="ag-chip">
+            <span class="quota-head"><span class="source-name ag-source">Antigravity</span><span class="ag-model q-gemini">Gemini</span></span>
+            <span class="ag-window q-cell" data-model="gemini" data-period="short"><span class="quota-pair q-reading"><span class="scope-period" id="agQuotaCaption"><abbr class="quota-cycle" title="5h">5h</abbr><span class="q-period dual-copy">5h</span></span><strong id="agGemini5h" class="source-value" data-state="unknown">—</strong></span><progress id="agGemini5hMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="agGeminiReset" class="source-reset-time" aria-label="Reset unknown">—</span></span>
+            <span class="ag-window q-cell" data-model="gemini" data-period="week"><span class="quota-pair q-reading"><span class="scope-period" id="agWeekCaption"><abbr class="quota-cycle" title="Week">wk</abbr><span class="q-period dual-copy">Week</span></span><strong id="agGeminiWeekly" class="source-value" data-state="unknown">—</strong></span><progress id="agGeminiWeeklyMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="agGeminiWeeklyReset" class="source-reset-time" aria-label="Reset unknown">—</span></span>
+          </span>
+          <span class="ag-chip">
+            <span class="quota-head"><span class="ag-model q-claude">Claude/GPT</span><span class="q-head ag-provider"><span class="q-name dual-copy">Antigravity</span><span id="agQuotaFreshness" class="source-freshness q-last" hidden>Last</span></span><i class="unfold" aria-hidden="true"></i></span>
+            <span class="ag-window q-cell" data-model="claude" data-period="short"><span class="quota-pair q-reading"><span class="scope-period"><abbr class="quota-cycle" title="5h">5h</abbr><span class="q-period dual-copy">5h</span></span><strong id="agClaudeGpt5h" class="source-value" data-state="unknown">—</strong></span><progress id="agClaudeGpt5hMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="agClaudeGptReset" class="source-reset-time" aria-label="Reset unknown">—</span></span>
+            <span class="ag-window q-cell" data-model="claude" data-period="week"><span class="quota-pair q-reading"><span class="scope-period"><abbr class="quota-cycle" title="Week">wk</abbr><span class="q-period dual-copy">Week</span></span><strong id="agClaudeGptWeekly" class="source-value" data-state="unknown">—</strong></span><progress id="agClaudeGptWeeklyMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="agClaudeGptWeeklyReset" class="source-reset-time" aria-label="Reset unknown">—</span></span>
+          </span>
+        </button>
+      </div>
+      <section id="agDetails" class="ag-details" aria-label="Antigravity quota details" hidden>
+        <div class="ag-table-scroll">
+          <table id="agQuotaTable" class="ag-table">
+            <caption class="sr-only">Quota remaining and reset times by model group</caption>
+            <thead><tr><th scope="col">Model group</th><th scope="col">Weekly</th><th scope="col">5h</th></tr></thead>
+            <tbody id="agQuotaRows"></tbody>
+          </table>
+        </div>
+        <p id="agObservation" class="ag-observation"></p>
+        <p id="agQuotaStatus" class="ag-status" hidden></p>
+      </section>
+    </section>
     <section id="quotaDetails" class="quota-details" aria-label="Quota details" data-state="unknown">
       <div id="quotaResetWindows" class="quota-reset-windows" role="region" aria-label="Quota reset times" hidden><p><span>Weekly reset</span><span>Pending sync</span></p></div>
       <details id="resetCardDetails" class="reset-card-details">
@@ -78,8 +122,8 @@
     <section id="feedView" class="feed-view" aria-label="Tasks across projects">
       <nav class="filters" aria-label="Task views">
         <button data-filter="board" class="filter active" aria-pressed="true" title="Unread results from the last 24 hours, plus running and pending-reply tasks; unread results first within each project">Unread <span id="boardCount">0</span></button>
-        <button data-filter="frequent" class="filter" aria-pressed="false" title="At least 2 distinct runs in 7 days; unread results, then pending replies, then weighted runs, active days and latest run">Frequent <span id="frequentCount">0</span></button>
-        <button data-filter="recent" class="filter" aria-pressed="false" title="Activity from the last 24 hours plus all running and pending-reply tasks; unread, read, then running within each project">Recent <span id="recentCount">0</span></button>
+        <button data-filter="frequent" class="filter" aria-pressed="false" title="Rank by weighted successful Monkex opens in 7 days; read and runtime changes preserve order; include opens or runs within 72h and keep unread, pending-reply and running tasks">Frequent <span id="frequentCount">0</span></button>
+        <button data-filter="recent" class="filter" aria-pressed="false" title="Conversations successfully opened from Monkex, newest open first; one row per conversation, with no four-row limit">Recent opens <span id="recentCount">0</span></button>
       </nav>
       <div id="taskList" class="task-list" aria-label="Task list"><p class="empty-note">Loading recent tasks…</p></div>
       <span id="syncLabel" class="sr-only" aria-live="off"></span>

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Monkex WorkBuddy",
+  "identifier": "com.zin.monkex.workbuddy",
+  "build": {"frontendDist": "release-web"},
+  "bundle": {
+    "active": true,
+    "externalBin": ["binaries/monkex-backend"],
+    "resources": {"release-web/": "web/"},
+    "windows": {"nsis": {"installMode": "currentUser", "languages": ["English", "SimpChinese"], "displayLanguageSelector": true}}
+  },
+  "app": {
+    "windows": [{
+      "label": "main", "create": false, "url": "http://127.0.0.1:8767/?pet=1", "title": "Monkex WorkBuddy",
+      "width": 76, "height": 76, "minWidth": 76, "minHeight": 76,
+      "resizable": false, "decorations": false, "transparent": true, "shadow": false,
+      "alwaysOnTop": true, "skipTaskbar": true, "focus": false, "acceptFirstMouse": true, "visible": true
+    }],
+    "security": {"capabilities": ["workbuddy-default", "workbuddy-reminders"]}
+  }
+}

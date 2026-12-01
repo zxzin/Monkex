@@ -50,7 +50,7 @@ class ShellRequestHandler(BaseHTTPRequestHandler):
         content_type = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(candidate.stat().st_size))
+        self.send_header("Content-Length", str(len(self._static_body(candidate))))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
@@ -88,6 +88,8 @@ class ShellRequestHandler(BaseHTTPRequestHandler):
             payload = self._body()
             if path == "/api/refresh":
                 self._json(self.server.shell.refresh_dashboard())
+            elif path == "/api/antigravity/refresh" and isinstance(self.server.shell, WorkTwinShell):
+                self._json(self.server.shell.refresh_antigravity())
             elif path == "/api/diagnostics/check":
                 self._json(self.server.shell.diagnostics(check=True, reset=payload.get("reset") is True))
             elif path.startswith("/api/threads/") and path.endswith("/ack"):
@@ -170,7 +172,7 @@ class ShellRequestHandler(BaseHTTPRequestHandler):
         if not candidate.is_file():
             self._json({"error": "资源不存在"}, status=HTTPStatus.NOT_FOUND)
             return
-        body = candidate.read_bytes()
+        body = self._static_body(candidate)
         content_type = mimetypes.guess_type(candidate.name)[0] or "application/octet-stream"
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", f"{content_type}; charset=utf-8" if content_type.startswith("text/") or content_type == "application/javascript" else content_type)
@@ -179,6 +181,15 @@ class ShellRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.end_headers()
         self.wfile.write(body)
+
+    def _static_body(self, candidate: Path) -> bytes:
+        body = candidate.read_bytes()
+        # The server owns the profile. Query parameters never select a data source.
+        if candidate.suffix == ".html":
+            profile = getattr(self.server.shell, "provider", {"id": "codex", "label": "Codex"})
+            profile_json = json.dumps(profile, ensure_ascii=True).replace("<", "\\u003c")
+            body = body.replace(b"<head>", ("<head><script>window.MONKEX_PROVIDER="+profile_json+";</script>").encode(), 1)
+        return body
 
     def _events(self) -> None:
         subscriber = self.server.shell.events.subscribe()
@@ -223,9 +234,10 @@ class ShellHTTPServer(ThreadingHTTPServer):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="启动本机 Codex 工作分身壳子")
+    parser = argparse.ArgumentParser(description="启动 Monkex 本机任务观察器")
+    parser.add_argument("--provider", choices=("codex", "workbuddy"), default="codex")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--port", type=int)
     parser.add_argument("--open", action="store_true", dest="open_browser")
     parser.add_argument("--verbose", action="store_true")
     return parser
@@ -235,16 +247,21 @@ def main() -> int:
     args = build_parser().parse_args()
     if args.host not in {"127.0.0.1", "localhost"}:
         raise SystemExit("工作分身壳子当前只允许绑定本机回环地址")
-    shell = WorkTwinShell()
+    if args.provider == "workbuddy":
+        from twin_shell.workbuddy import WorkBuddyShell
+        shell = WorkBuddyShell()
+    else:
+        shell = WorkTwinShell()
+    port = args.port if args.port is not None else (8767 if args.provider == "workbuddy" else 8766)
     shell.start()
-    server = ShellHTTPServer((args.host, args.port), shell, verbose=args.verbose)
+    server = ShellHTTPServer((args.host, port), shell, verbose=args.verbose)
 
     def stop(_signum: int, _frame: Any) -> None:
         threading.Thread(target=server.shutdown, daemon=True).start()
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
-    url = f"http://{args.host}:{args.port}/"
+    url = f"http://{args.host}:{port}/"
     print(json.dumps({"status": "ready", "url": url}, ensure_ascii=False), flush=True)
     if args.open_browser:
         webbrowser.open(url)

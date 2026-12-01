@@ -26,13 +26,57 @@
   <main class="app-shell" id="appShell">
     <header class="topbar">
       <div id="greetMonkey" class="brand-pet" title="本周收蕉"><span id="brandMonkey" class="monkey-art" data-frame="idle" aria-hidden="true"><img src="/shell/assets/monkey-banana-2026-09-07/gold-chain-monkey.png" alt=""></span></div>
-      <div class="heading" id="dragArea"><h1><span id="viewHeading" title="Monkex · Codex 进度看板">Monkex</span><i id="connectionDot" class="connection-dot" title="正在连接" aria-label="正在连接"></i></h1><span id="connectionText" class="sr-only">正在连接 Codex</span></div>
+      <div class="heading" id="dragArea">
+        <h1><span id="viewHeading" title="Monkex · Codex 进度看板">Monkex</span><i id="connectionDot" class="connection-dot" title="正在连接" aria-label="正在连接"></i></h1><span id="connectionText" class="sr-only">正在连接 Codex</span>
+        <div id="sourcePicker" class="source-picker" hidden>
+          <span id="sourcePickerLabel" class="sr-only">任务来源</span>
+          <button id="sourcePickerToggle" class="source-picker-toggle" type="button" data-scope="all" aria-haspopup="menu" aria-controls="sourceSwitch" aria-expanded="false" aria-labelledby="sourcePickerLabel currentTaskSource"><i class="source-mark" aria-hidden="true"></i><span id="currentTaskSource">双端</span><span class="source-picker-hint" aria-hidden="true">· 切换</span></button>
+          <div id="sourceSwitch" class="source-switch" role="menu" aria-labelledby="sourcePickerLabel" hidden>
+            <button type="button" role="menuitemradio" data-scope="all" tabindex="-1" aria-checked="true" title="同时查看 Codex 和反重力"><i class="source-mark" aria-hidden="true"></i><span class="source-option-label">双端</span></button>
+            <button type="button" role="menuitemradio" data-scope="codex" tabindex="-1" aria-checked="false" title="只查看 Codex"><i class="source-mark" aria-hidden="true"></i><span class="source-option-label">Codex</span></button>
+            <button type="button" role="menuitemradio" data-scope="antigravity" tabindex="-1" aria-checked="false" title="只查看反重力"><i class="source-mark" aria-hidden="true"></i><span class="source-option-label">反重力</span></button>
+          </div>
+        </div>
+      </div>
       <button id="runtimeHealthToggle" class="health-badge" type="button" aria-expanded="false" aria-controls="runtimeHealth" aria-label="公共连接质量 · — · Codex 健康度 · 待确认" title="公共连接质量 · — · Codex 健康度 · 待确认" data-level="unknown" data-score-level="unknown"><span id="healthFace" class="health-face" data-expression="unknown" aria-hidden="true"></span><span class="health-reading"><strong id="healthBadgeValue">—</strong></span><span id="healthBadgeTier" class="health-caption">同步中</span><i id="healthRuntimeAlert" class="health-runtime-alert" data-level="unknown" aria-hidden="true"></i></button>
       <span id="weeklyQuota" class="weekly-quota" title="周订阅额度待同步"><button id="quotaResetToggle" class="quota-reset-toggle" type="button" aria-expanded="false" aria-controls="quotaResetWindows" title="展开额度重置时间"><span>周剩余</span><strong id="weeklyRemaining">—</strong></button><button id="quotaCoinButton" class="quota-coin-button" type="button" aria-label="刷新任务与额度" title="点击刷新任务与额度"><img class="quota-coin" src="/shell/assets/monkex-coins-2026-09-07/banana-coin-v1.png" alt="" aria-hidden="true"></button></span>
       <button id="pinButton" class="pin-button" type="button" aria-pressed="false" aria-label="钉住看板" title="钉住看板"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="pin-shadow" d="M5 21h14" /><g class="pin-art"><path class="pin-needle" d="M12 14v7"/><path class="pin-head" d="M8 3h8v3l-1 1v4l3 3v2H6v-2l3-3V7L8 6z"/><path class="pin-glint" d="M10 5h3"/></g></svg></button>
       <button id="collapseButton" class="icon-button" type="button" aria-label="收成香蕉树" title="收成香蕉树"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></button>
     </header>
     <div id="systemBanner" class="system-banner" role="status" hidden></div>
+    <section id="sourcePanel" class="source-panel" aria-label="任务来源与额度" hidden>
+      <div class="source-quotas" role="group" aria-label="剩余额度">
+        <div class="quota-period-guide dual-copy" aria-hidden="true"><span>本周</span><span>5 小时</span></div>
+        <button id="codexSummary" type="button" class="source-summary q-codex" data-origin="codex" aria-controls="quotaDetails" aria-expanded="false">
+          <span class="quota-head q-head"><span class="source-name q-name">Codex</span><span id="codexQuotaStatus" class="source-freshness q-last" hidden>上次</span><i class="unfold" aria-hidden="true"></i></span>
+          <span class="q-cell" data-model="codex" data-period="week"><span class="quota-pair q-reading"><span class="scope-period" id="codexQuotaCaption"><abbr class="quota-cycle" title="本周">周</abbr><span class="q-period dual-copy">本周</span></span><strong class="source-value" id="codexQuotaValue" data-state="unknown">—</strong></span><progress id="codexQuotaValueMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="codexWeeklyReset" class="source-reset-time" aria-label="重置待同步">—</span></span>
+          <span class="q-cell q-not-applicable dual-copy" data-model="codex" data-period="short" aria-hidden="true">—</span>
+        </button>
+        <button id="agSummary" type="button" class="source-summary q-ag" data-origin="antigravity" aria-controls="agDetails" aria-expanded="false">
+          <span class="ag-chip">
+            <span class="quota-head"><span class="source-name ag-source">反重力</span><span class="ag-model q-gemini">Gemini</span></span>
+            <span class="ag-window q-cell" data-model="gemini" data-period="short"><span class="quota-pair q-reading"><span class="scope-period" id="agQuotaCaption"><abbr class="quota-cycle" title="5 小时">5h</abbr><span class="q-period dual-copy">5 小时</span></span><strong id="agGemini5h" class="source-value" data-state="unknown">—</strong></span><progress id="agGemini5hMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="agGeminiReset" class="source-reset-time" aria-label="重置待同步">—</span></span>
+            <span class="ag-window q-cell" data-model="gemini" data-period="week"><span class="quota-pair q-reading"><span class="scope-period" id="agWeekCaption"><abbr class="quota-cycle" title="本周">周</abbr><span class="q-period dual-copy">本周</span></span><strong id="agGeminiWeekly" class="source-value" data-state="unknown">—</strong></span><progress id="agGeminiWeeklyMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="agGeminiWeeklyReset" class="source-reset-time" aria-label="重置待同步">—</span></span>
+          </span>
+          <span class="ag-chip">
+            <span class="quota-head"><span class="ag-model q-claude">Claude/GPT</span><span class="q-head ag-provider"><span class="q-name dual-copy">反重力</span><span id="agQuotaFreshness" class="source-freshness q-last" hidden>上次</span></span><i class="unfold" aria-hidden="true"></i></span>
+            <span class="ag-window q-cell" data-model="claude" data-period="short"><span class="quota-pair q-reading"><span class="scope-period"><abbr class="quota-cycle" title="5 小时">5h</abbr><span class="q-period dual-copy">5 小时</span></span><strong id="agClaudeGpt5h" class="source-value" data-state="unknown">—</strong></span><progress id="agClaudeGpt5hMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="agClaudeGptReset" class="source-reset-time" aria-label="重置待同步">—</span></span>
+            <span class="ag-window q-cell" data-model="claude" data-period="week"><span class="quota-pair q-reading"><span class="scope-period"><abbr class="quota-cycle" title="本周">周</abbr><span class="q-period dual-copy">本周</span></span><strong id="agClaudeGptWeekly" class="source-value" data-state="unknown">—</strong></span><progress id="agClaudeGptWeeklyMeter" class="q-meter" max="100" aria-hidden="true"></progress><span id="agClaudeGptWeeklyReset" class="source-reset-time" aria-label="重置待同步">—</span></span>
+          </span>
+        </button>
+      </div>
+      <section id="agDetails" class="ag-details" aria-label="反重力额度详情" hidden>
+        <div class="ag-table-scroll">
+          <table id="agQuotaTable" class="ag-table">
+            <caption class="sr-only">模型组剩余额度与重置时间</caption>
+            <thead><tr><th scope="col">模型组</th><th scope="col">每周</th><th scope="col">5 小时</th></tr></thead>
+            <tbody id="agQuotaRows"></tbody>
+          </table>
+        </div>
+        <p id="agObservation" class="ag-observation"></p>
+        <p id="agQuotaStatus" class="ag-status" hidden></p>
+      </section>
+    </section>
     <section id="quotaDetails" class="quota-details" aria-label="额度详情" data-state="unknown">
       <div id="quotaResetWindows" class="quota-reset-windows" role="region" aria-label="额度重置时间" hidden><p><span>周额度重置</span><span>待同步</span></p></div>
       <details id="resetCardDetails" class="reset-card-details">
@@ -78,8 +122,8 @@
     <section id="feedView" class="feed-view" aria-label="跨项目任务动态">
       <nav class="filters" aria-label="任务筛选">
         <button data-filter="board" class="filter active" aria-pressed="true" title="近24小时未查看结果，以及进行中和待回复任务；项目内优先展示未查看结果">未查看 <span id="boardCount">0</span></button>
-        <button data-filter="frequent" class="filter" aria-pressed="false" title="近7天独立运行至少2次；未查看结果、待回复优先，其余按加权运行频次、活跃天数与最近运行排序">常用对话 <span id="frequentCount">0</span></button>
-        <button data-filter="recent" class="filter" aria-pressed="false" title="近24小时活动记录及全部进行中、待回复任务；项目内未读、已读、进行中依次排列">最近记录 <span id="recentCount">0</span></button>
+        <button data-filter="frequent" class="filter" aria-pressed="false" title="按近7天从 Monkex 有效打开次数加权排序；已读与运行状态保持排序；近72小时打开或运行过即收录，未查看、待回复、运行中保留">常用对话 <span id="frequentCount">0</span></button>
+        <button data-filter="recent" class="filter" aria-pressed="false" title="从 Monkex 成功打开过的对话，按最近打开顺序排列；每个对话保留一行，不设4条上限">最近打开 <span id="recentCount">0</span></button>
       </nav>
       <div id="taskList" class="task-list" aria-label="任务列表"><p class="empty-note">正在读取最近任务…</p></div>
       <span id="syncLabel" class="sr-only" aria-live="off"></span>

@@ -264,17 +264,19 @@ class OpenInputTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_exact_current_target_opens_thread_without_ack_send_or_harvest(self):
-        before = json.dumps(self.shell._state, sort_keys=True)
+        before = json.dumps({k: v for k, v in self.shell._state.items() if k != "navigation_history_v1"}, sort_keys=True)
         with patch("twin_shell.orchestrator.open_codex_thread") as opened, patch.object(self.shell, "acknowledge_result") as ack, patch.object(self.shell, "send_message") as send:
             result = self.shell.open_input("thread", **self.target)
-        self.assertEqual(result, {"ok": True, "navigation_scope": "thread"})
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["navigation_scope"], "thread")
+        self.assertEqual(result["navigation"]["open_count"], 1)
         self.shell.feed.detail.assert_called_once_with("thread", force=True)
         opened.assert_called_once_with("thread")
         ack.assert_not_called()
         send.assert_not_called()
         self.assertTrue(self.card["unread"])
-        self.assertEqual(json.dumps(self.shell._state, sort_keys=True), before)
-        self.assertFalse(self.shell.state_path.exists())
+        self.assertEqual(json.dumps({k: v for k, v in self.shell._state.items() if k != "navigation_history_v1"}, sort_keys=True), before)
+        self.assertTrue(self.shell.state_path.exists())
 
     def test_answered_or_changed_target_returns_stale_without_navigation(self):
         for change in ("answered", "turn", "question"):

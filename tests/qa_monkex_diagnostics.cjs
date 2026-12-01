@@ -1,7 +1,7 @@
 // Synthetic browser acceptance: compact display, disclosure, error recovery and no task writes.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
-const root=path.resolve(__dirname,'..'),out=path.join(root,'build/qa-monkex-diagnostics');
+const root=path.resolve(__dirname,'..'),out=path.resolve(process.env.MONKEX_HEALTH_QA_OUT||path.join(root,'build/qa-monkex-diagnostics'));
 fs.mkdirSync(out,{recursive:true});
 const epoch=()=>Math.floor(Date.now()/1000);
 const tiers=[
@@ -69,26 +69,41 @@ function diagnostics(){const now=epoch();return {observed_at:now,data_state:'cur
   tasks:[{id:'demo-a',name:'Prepare launch assets',phase:'response',activity_age_seconds:4,signal:'active',output_tokens_per_min:420,report_age_seconds:8},...Array.from({length:4},(_,i)=>({id:'demo-quiet-'+i,name:i===0?'Run regression checks':'Waiting for first response '+i,phase:i===0?'tool':'starting',pending_tools:i===0?1:0,activity_age_seconds:240,signal:'quiet',output_tokens_per_min:0,report_age_seconds:240}))],
   network:{checked_at:now,route:'system_proxy',exit:{state:'observed',country_code:'JP',edge_code:'NRT',checked_at:now},rounds_completed:6,rounds_planned:6,checks:[{id:'general',state:'reachable',latency_ms:43,median_ms:44},{id:'codex',state:'reachable',latency_ms:420,median_ms:450},{id:'api',state:'reachable',latency_ms:400},{id:'auth',state:'reachable',latency_ms:390}]},
   official:{state:'operational',checked_at:now,components:[{name:'Codex',status:'operational'}],incidents:[]},assessment:{level:'notice',code:'quiet'}};}
-function feed(){const now=epoch();return {observed_at:now,health:{app_server:'online',usage:{weekly:{available:true,remaining_percent:65,observed_at:now,resets_at:now+86400},details:{observed_at:now,credit_balance:{available:true,balance:'12345.67'},reset_cards:{available:true,available_count:3,expirations:[{count:3,expires_at:now+86400}]},windows:[{window_minutes:10080,resets_at:now+86400}]}}},threads:[
+function feed(){const now=epoch();return {observed_at:now,health:{app_server:'online',usage:{weekly:{available:true,remaining_percent:100,observed_at:now,resets_at:now+86400},details:{observed_at:now,credit_balance:{available:true,balance:'12345.67'},reset_cards:{available:true,available_count:3,expirations:[{count:3,expires_at:now+86400}]},windows:[{window_minutes:10080,resets_at:now+86400}]}}},threads:[
   {id:'demo-a',name:'Prepare launch assets',summary:'Editing visual examples',project_label:'Demo project',status:'running',updated_at:now,runtime:{phase:'response',activity_at:now-4,pending_tools:0,observation_available:true},tokens:{ready:true,tokens_per_min:12800,last_report_at:now-4}},
   {id:'demo-b',name:'Run regression checks',summary:'Waiting for tool response',project_label:'Demo project',status:'running',updated_at:now,runtime:{phase:'tool',activity_at:now-240,pending_tools:1,observation_available:true},tokens:{ready:true,tokens_per_min:0,last_report_at:now-240}},
   {id:'demo-c',name:'Publish notes',summary:'Release notes ready for review',project_label:'Demo project',status:'idle',unread:true,updated_at:now-500}
 ]};}
-async function geometry(page){
-  const g=await page.evaluate(()=>{const box=element=>{const r=(typeof element==='string'?document.getElementById(element):element).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,width:r.width,height:r.height,bottom:r.bottom};};return {width:innerWidth,overflow:document.documentElement.scrollWidth,app:box('appShell'),health:box('runtimeHealth'),body:box('runtimeHealthBody'),list:box('taskList'),badge:box('runtimeHealthToggle'),face:box('healthFace'),reading:box(document.querySelector('.health-reading')),number:box('healthBadgeValue'),numberFont:getComputedStyle(document.getElementById('healthBadgeValue')).fontSize,alert:box('healthRuntimeAlert'),caption:box(document.querySelector('.health-caption')),captionFont:getComputedStyle(document.querySelector('.health-caption')).fontSize,captionOverflow:document.getElementById('healthBadgeTier').scrollWidth,scale:box('healthTierScale'),scaleSteps:[...document.querySelectorAll('#healthTierScale>li')].map(row=>({...box(row),overflow:row.scrollWidth,label:row.textContent})),quota:box('weeklyQuota'),coin:box('quotaCoinButton'),pin:box('pinButton'),title:box('viewHeading'),anchor:Number.parseFloat(document.getElementById('runtimeHealth').style.getPropertyValue('--health-anchor-x'))};});
+async function geometry(page,dual=false){
+  const g=await page.evaluate(()=>{
+    const get=id=>document.getElementById(id);
+    const box=element=>{const r=(typeof element==='string'?get(element):element).getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,width:r.width,height:r.height,bottom:r.bottom};};
+    const badge=get('runtimeHealthToggle'),badgeStyle=getComputedStyle(badge),caption=get('healthBadgeTier'),alert=get('healthRuntimeAlert');
+    return {width:innerWidth,lang:document.documentElement.lang,overflow:document.documentElement.scrollWidth,app:box('appShell'),toolbar:box(badge.closest('header')),health:box('runtimeHealth'),body:box('runtimeHealthBody'),list:box('taskList'),badge:box(badge),
+      badgeSurface:badgeStyle.backgroundColor,badgeRim:badgeStyle.borderTopColor,face:box('healthFace'),reading:box(badge.querySelector('.health-reading')),number:box('healthBadgeValue'),numberFont:getComputedStyle(get('healthBadgeValue')).fontSize,
+      alert:box(alert),caption:box(caption),captionFont:getComputedStyle(caption).fontSize,captionOverflow:caption.scrollWidth,
+      scale:box('healthTierScale'),scaleSteps:[...document.querySelectorAll('#healthTierScale>li')].map(row=>({...box(row),overflow:row.scrollWidth,label:row.textContent})),
+      quota:box('weeklyQuota'),coin:box('quotaCoinButton'),pin:box('pinButton'),collapse:box('collapseButton'),title:box('viewHeading'),connectionDot:box('connectionDot'),anchor:Number.parseFloat(get('runtimeHealth').style.getPropertyValue('--health-anchor-x'))};
+  });
   assert.ok(g.overflow<=g.width&&g.list.height>=40&&g.app.bottom<=421,JSON.stringify(g));
   const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
   assert.ok(!overlaps(g.badge,g.coin)&&!overlaps(g.badge,g.pin)&&!overlaps(g.coin,g.pin),JSON.stringify(g));
-  assert.ok(g.title.right<=g.badge.left&&g.badge.right<=g.quota.left&&g.title.width>=45,'brand, health and quota stay in order: '+JSON.stringify(g));
-  const narrow=g.width<=320,faceSize=narrow?18:20;
-  assert.ok(Math.abs(g.badge.width-(narrow?42:44))<=1&&Math.abs(g.badge.height-(narrow?30:32))<=1,'the selected monkey badge leaves room for three score digits: '+JSON.stringify(g));
+  assert.ok(g.title.right<=g.connectionDot.left&&g.connectionDot.width===5&&g.connectionDot.right<=g.badge.left&&(dual||g.badge.right<=g.quota.left)&&g.title.width>=45&&g.collapse.right<=g.app.right,'the complete brand and connection dot fit alongside health and quota: '+JSON.stringify(g));
+  assert.equal(g.toolbar.height,50,'the health control preserves toolbar height');
+  const narrow=g.width<=320;
+  const expectedWidth=dual?(g.lang.startsWith('zh')?64:74)-(narrow?2:0):65;
+  assert.ok(Math.abs(g.badge.width-expectedWidth)<=1&&Math.abs(g.badge.height-(narrow?30:32))<=1,'the leaf badge keeps its outer footprint: '+JSON.stringify(g));
+  assert.notEqual(g.badgeSurface,'rgba(0, 0, 0, 0)','the face, figure, tier and alert share a painted surface');assert.notEqual(g.badgeSurface,g.badgeRim,'the lozenge has a visible rim');
+  const faceSize=dual&&!narrow?20:18;
   assert.ok(Math.abs(g.face.width-faceSize)<=1&&Math.abs(g.face.height-faceSize)<=1,'the selected image face stays compact: '+JSON.stringify(g));
-  assert.ok(g.face.right<=g.reading.left&&g.number.left>=g.badge.left&&g.number.right<=g.badge.right,'face and number have distinct readable space: '+JSON.stringify(g));
-  assert.ok(Math.abs(g.face.top+g.face.height/2-g.reading.top-g.reading.height/2)<=1,'the face and numeric reading align vertically: '+JSON.stringify(g));
-  assert.equal(g.numberFont,'13px','the numeric reading uses the smaller selected type size, including 100');assert.equal(g.captionFont,'8px');
-  if(g.alert.width)assert.ok(!overlaps(g.alert,g.number)&&!overlaps(g.alert,g.face),'the independent task marker stays clear of the score and face: '+JSON.stringify(g));
-  assert.ok(g.caption.left>=g.badge.left&&g.caption.right<=g.badge.right&&g.caption.bottom<=g.badge.bottom&&g.captionOverflow<=Math.ceil(g.caption.width),'the connection tier fits its control');
-  assert.ok(!overlaps(g.caption,g.number)&&!overlaps(g.caption,g.face),'the full-width tier label has its own row below the face and number');
+  assert.ok(g.face.right<=g.reading.left&&g.number.left>=g.badge.left&&g.number.right<=g.reading.right,'face and number have distinct readable space: '+JSON.stringify(g));
+  assert.ok(Math.abs(g.face.top+g.face.height/2-(g.reading.top+g.caption.bottom)/2)<=1,'the face is centered alongside the complete score and tier: '+JSON.stringify(g));
+  assert.equal(g.numberFont,'13px','the numeric reading retains the selected type size, including 100');assert.equal(g.captionFont,dual?'9px':'8px');
+  if(g.alert.width)assert.ok(g.alert.left>=g.number.right+2&&g.alert.right<=g.badge.right-3&&g.alert.top>=g.badge.top+3&&g.alert.bottom<=g.reading.bottom,'the independent task marker sits on the rim side, clear of the score: '+JSON.stringify(g));
+  const middle=box=>(box.left+box.right)/2;
+  assert.ok(Math.abs(middle(g.caption)-middle(g.number))<=.5&&g.caption.top>=g.number.bottom&&g.caption.right<=g.badge.right&&g.caption.bottom<=g.badge.bottom&&g.captionOverflow<=Math.ceil(g.caption.width),'both readings share a center line beside the face: '+JSON.stringify(g));
+  const inkLeft=g.face.left,inkRight=Math.max(g.number.right,g.caption.right);
+  assert.ok(Math.abs((inkLeft+inkRight)/2-middle(g.badge))<=.5,'the face and text form a centered cluster without reserving room for the alert: '+JSON.stringify(g));
   if(g.health.height){assert.ok(g.health.left>=0&&g.health.right<=g.width&&g.health.bottom<=g.app.bottom,JSON.stringify(g));assert.ok(Math.abs(g.health.top-g.badge.bottom-10)<=2,'popover starts below its badge');assert.ok(Math.abs(g.health.left+g.anchor-(g.badge.left+g.badge.width/2))<=2,'arrow points to the badge');assert.ok(g.scale.left>=g.body.left&&g.scale.right<=g.body.right,'the five-band scale stays within the disclosure');assert.ok(g.scaleSteps.every(row=>row.left>=g.scale.left&&row.right<=g.scale.right&&row.overflow<=Math.ceil(row.width)),'all translated scale labels and score ranges fit their cells: '+JSON.stringify(g.scaleSteps));}
   return g;
 }
@@ -119,6 +134,7 @@ async function exitMetadataCleared(page){
     });
     await page.goto(`http://monkex.test/shell/index.html?pet=1&expanded=1&lang=${lang}`);
     await page.waitForFunction(()=>document.getElementById('healthScoreValue').textContent==='86 /100');
+    await page.waitForFunction(()=>document.getElementById('weeklyRemaining').textContent==='100%');
     assert.equal(await page.locator('#runtimeHealth').isHidden(),true);
     assert.equal(await page.locator('#runtimeHealthToggle').getAttribute('aria-expanded'),'false');
     assert.equal(await page.locator('header #runtimeHealthToggle').count(),1);
@@ -240,9 +256,36 @@ async function exitMetadataCleared(page){
     assert.match(await page.locator('#healthCheckTime').innerText(),lang==='en'?/timed out/:/超时/);
     await page.evaluate(()=>{const banner=document.getElementById('systemBanner');banner.hidden=false;banner.textContent='Connection retry '.repeat(40);window.dispatchEvent(new Event('resize'));});
     layouts.push({lang,width,state:'banner',...await geometry(page)});
+    await page.evaluate(()=>{const banner=document.getElementById('systemBanner');banner.hidden=true;});
+    await page.keyboard.press('Escape');
+    await page.locator('#runtimeHealthToggle').blur();
+    server.feed={...feed(),antigravity:{state:'available',quota:{state:'unavailable',groups:[]}}};
+    await page.evaluate(()=>refresh());
+    await page.waitForFunction(()=>document.documentElement.dataset.sourceScope==='all');
+    let clear100;
+    for(const [value,operational,caption,stateName]of [
+      [95,'active',lang==='en'?'Prime':'极佳','95-clear'],
+      [100,'active',lang==='en'?'Prime':'极佳','100-clear'],
+      [100,'waiting',lang==='en'?'Prime':'极佳','100-amber'],
+      [100,'error',lang==='en'?'Prime':'极佳','100-red'],
+      [null,'waiting',lang==='en'?'Sampling':'采样中','sampling-amber'],
+    ]){
+      server.data=diagnostics();server.data.score={...server.data.score,value,grade:value===null?'collecting':'good'};
+      server.data.operational={state:operational,level:operational==='active'?'ok':'notice',code:operational==='waiting'?'awaiting_response':operational==='error'?'recent_connection_error':'active'};
+      await page.evaluate(()=>refreshDiagnostics());
+      assert.equal(await page.locator('#healthBadgeValue').innerText(),value===null?'—':String(value));
+      assert.equal(await page.locator('#healthBadgeTier').innerText(),caption);
+      assert.equal(await page.locator('#healthRuntimeAlert').isVisible(),operational!=='active');
+      const g=await geometry(page,true);
+      const layout=[g.face,g.number,g.caption].map(box=>[box.left-g.badge.left,box.top-g.badge.top]);
+      if(stateName==='100-clear')clear100=layout;
+      if(stateName==='100-amber'||stateName==='100-red')assert.deepEqual(layout,clear100,'an alert transition leaves the core cluster fixed');
+      await page.locator('#runtimeHealthToggle').screenshot({path:path.join(out,`health-${lang}-${width}-${stateName}.png`)});
+      if(stateName==='95-clear')await page.locator('header').screenshot({path:path.join(out,`health-header-${lang}-${width}-${stateName}.png`)});
+    }
     await context.close();
   }
   assert.deepEqual(errors,[]);fs.writeFileSync(path.join(out,'qa.json'),JSON.stringify({passed:true,errors,layouts},null,2));
-  console.log('PASS: bilingual 300/344 px approved luminance-mask sprite, six measured expression positions, unknown/recovery states, observed-exit row and freshness; five-band captions, rounded boundaries, 13 px numbers, independent runtime/official warnings and no task writes.');
+  console.log('PASS: bilingual 300/344 px health lozenge, approved six-expression sprite, centered face/score/tier cluster, fixed alert transitions, unchanged toolbar height, anchored details, observed-exit freshness and no task writes.');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

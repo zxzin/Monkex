@@ -5,6 +5,9 @@ description = "Always-on-top desktop pet shell for the Zinx work twin."
 authors = ["zin"]
 edition = "2021"
 
+[features]
+workbuddy = []
+
 [lib]
 name = "zinx_work_twin_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]

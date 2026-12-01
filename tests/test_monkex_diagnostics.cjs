@@ -177,7 +177,7 @@ assert.ok(webFiles.includes(JSON.stringify(spritePath.replace(/^shell\//,''))),'
 const englishHtml=fs.readFileSync(path.join(root,'shell/en/index.html'),'utf8');
 assert.equal(englishHtml.match(/<span\b[^>]*id="healthFace"[^>]*>\s*<\/span>/)?.[0],face,'both languages render the same approved image-mask element');
 assert.doesNotMatch(englishHtml.match(/<button\b[^>]*id="runtimeHealthToggle"[^>]*>[\s\S]*?<\/button>/)?.[0]||'',/<svg\b|data-face=/,'English has no additional outline SVG');
-assert.match(html,/<span\b[^>]*class="health-reading"[^>]*>[\s\S]*?id="healthBadgeValue"[\s\S]*?<\/span><span id="healthBadgeTier" class="health-caption">同步中</,'the numeric reading and the full-width connection-tier caption remain separate');
+assert.match(healthBadge,/<span\b[^>]*class="health-reading"[^>]*>[\s\S]*?id="healthBadgeValue"[\s\S]*?<\/span><span id="healthBadgeTier" class="health-caption">同步中</,'the health button pairs the numeric reading and its connection-tier caption');
 assert.match(html,/<ol\b[^>]*id="healthTierScale"[^>]*aria-label="连接分数档位"/,'score interpretation has an accessible ordered scale');
 assert.match(html,/id="healthRuntimeAlert"/,'runtime concerns retain their own marker');assert.doesNotMatch(html,/health-heart|health-eyes|health-ring|healthStatusSymbol/,'superseded heart, eye and ring treatments are removed');
 assert.ok(html.indexOf('id="healthBadgeValue"')<html.indexOf('</header>'));assert.ok(html.indexOf('id="healthScoreValue"')>html.indexOf('id="runtimeHealth"'),'the detailed score retains its full scale inside health details');

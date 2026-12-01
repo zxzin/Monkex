@@ -102,17 +102,17 @@ ctx.renderList();
 assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['c','a','b'],
   'new unread completion rises immediately even while hovered or focused');
 assert.equal(state.queuedRender,false,'priority transitions are applied immediately');
-state.filter='recent';ctx.renderList(true);
+state.filter='board';ctx.renderList(true);
 Object.assign(state.threads[1],{status:'result_ready',unread:true,updated_at:now+2});
 ctx.renderList();
 assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['b','c','a']);
 state.threads[1].unread=false;ctx.renderList();
-assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['c','b','a'],
-  'read transition moves behind unread results while focused');
+assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['c','a'],
+  'viewed results leave the Unread board while focused');
 state.threads[2].status='running';ctx.renderList();
-assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['b','c','a'],
-  'resuming returns the row to the running group');
-state.listBusy=false;state.filter='recent';
+assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['c','a'],
+  'resuming preserves running membership on the Unread board');
+state.listBusy=false;state.filter='board';
 state.threads=[
   {id:'p1-new',name:'P1 new',status:'result_ready',unread:true,updated_at:now+4,cwd:'/work/project-one',project_label:'Project One'},
   {id:'p2',name:'P2',status:'result_ready',unread:true,updated_at:now+3,cwd:'/work/project-two',project_label:'Project Two'},
@@ -144,23 +144,51 @@ assert.equal(ctx.taskRunState({status:'running',runtime:{observation_available:f
 console.log('PASS: pending cards persist and zero reported usage has a runtime explanation.');
 
 state.connected=true;state.filter='frequent';state.listBusy=false;
+const nav=count=>({source:'monkex_open',window_days:7,available:true,complete:true,open_count:count,
+  weighted_score:count*3,last_opened_at:count?now:null,order:count?count:0,observed_at:now});
 state.threads=[{id:'repeat',name:'Repeat task',status:'result_ready',unread:false,updated_at:now,summary:'Existing progress',
+  navigation:nav(8),
   usage_frequency:{source:'codex_run',window_days:7,run_count:8,weighted_score:24,active_days:1,last_run_at:now,complete:true,observed_at:now,available:true}}];
 ctx.renderList(true);
 let frequencyRow=taskRows()[0];
 assert.equal(frequencyRow.children[1].children.length,2,'frequency keeps two compact lines');
-assert.equal(frequencyRow.children[1].children[1].children[0].textContent,'8次');
-assert.ok(frequencyRow.title.includes('近7天独立运行 8 次 · 活跃 1 天 · 加权分 24'));
-state.threads[0].usage_frequency.complete=false;ctx.renderList();
-assert.equal(taskRows()[0].children[1].children[1].children[0].textContent,'至少8次');
-assert.ok(taskRows()[0].title.includes('当前为已观察下界'));
+assert.equal(frequencyRow.children[1].children[1].children[0].textContent,'8次打开');
+assert.ok(frequencyRow.title.includes('近7天从 Monkex 打开 8 次 · 加权分 24'));
+state.threads[0].navigation.complete=false;ctx.renderList();
+assert.equal(taskRows()[0].children[1].children[1].children[0].textContent,'至少8次打开');
 assert.equal(list.children.filter(row=>row.className==='project-heading').length,0,'frequent has no project headings');
 state.connected=false;ctx.renderList(true);
-assert.ok(taskRows()[0].title.includes('上次统计'));
+assert.equal(taskRows()[0].children[1].children[1].children[0].textContent,'至少8次打开','local open evidence survives network loss');
 state.filter='recent';ctx.renderList(true);
 assert.equal(taskRows()[0].children[1].children[1].children[0].textContent,'Existing progress','other tabs preserve the existing progress layout');
 state.filter='frequent';state.threads=[{id:'unknown',name:'Unknown'}];ctx.renderList(true);
-assert.equal(list.children[0].textContent,'运行频次待同步');
+assert.equal(list.children[0].textContent,'近72小时打开或运行过的对话会显示在这里');
 state.connected=true;state.threads=[{id:'once',name:'Once',usage_frequency:{source:'codex_run',window_days:7,run_count:1,weighted_score:3,active_days:1,last_run_at:now,complete:true,observed_at:now,available:true}}];ctx.renderList(true);
-assert.equal(list.children[0].textContent,'近7天独立运行满2次的对话收录到这里');
+assert.equal(taskRows().length,1,'a single recent run is admitted');
+state.listBusy=true;
+state.threads[0].usage_frequency.last_run_at=now-72*3600;ctx.renderList();
+assert.equal(list.children[0].textContent,'近72小时打开或运行过的对话会显示在这里');
+state.threads=[{id:'protected',name:'Protected',status:'running',unread:false}];ctx.renderList();
+assert.equal(taskRows()[0].children[1].children[1].children[0].textContent,'尚未打开','retained tasks have no invented click counts');
 console.log('PASS: compact run labels, flat frequent list, offline evidence and honest empty states.');
+
+// Runtime and receipt transitions preserve the click-led Frequent order.
+const usage=count=>({source:'codex_run',window_days:7,run_count:count,weighted_score:count*3,
+  active_days:1,last_run_at:now,complete:true,observed_at:now,available:true});
+state.filter='frequent';state.connected=true;state.listBusy=false;
+state.threads=[{id:'read-often',name:'Read often',status:'result_ready',unread:false,updated_at:now,usage_frequency:usage(30),navigation:nav(30)},
+  {id:'run-less',name:'Run less',status:'running',unread:false,updated_at:now,usage_frequency:usage(2),navigation:nav(2)}];
+ctx.renderList(true);
+assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['read-often','run-less'],
+  'frequently opened read conversations retain their place above less-used running conversations');
+state.listBusy=true;
+state.threads[1].status='result_ready';ctx.renderList();
+assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['read-often','run-less'],
+  'ending a viewed run preserves click order while focused');
+state.threads[1].status='running';ctx.renderList();
+assert.deepEqual(taskRows().map(row=>row.dataset.threadId),['read-often','run-less'],
+  'resuming preserves click order while focused');
+state.filter='recent';ctx.renderList(true);
+assert.equal(list.children.filter(row=>row.className==='project-heading').length,0,'recent opens is flat');
+assert.equal(taskRows()[0].children[1].children[1].children.at(-1).textContent,' 打开','recent ended rows use open time rather than runtime time');
+console.log('PASS: click order survives start/end/read transitions; Recent opens is a flat history.');

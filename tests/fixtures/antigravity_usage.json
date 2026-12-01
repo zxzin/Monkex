@@ -1,0 +1,33 @@
+{
+  "conversation_id": "",
+  "status": "SUCCESS",
+  "num_turns": 0,
+  "usage": {"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0, "cache_read_tokens": 0, "total_tokens": 0},
+  "command": {
+    "name": "usage",
+    "data": {
+      "groups": [
+        {
+          "name": "Gemini Models",
+          "buckets": [
+            {"id": "gemini-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 0.6025, "reset_time": "2026-12-01T03:00:00-05:00"},
+            {"id": "gemini-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0, "reset_time": "2026-11-27T20:33:00+08:00"}
+          ]
+        },
+        {
+          "name": "Claude and GPT models",
+          "buckets": [
+            {"id": "3p-weekly", "name": "Weekly Limit Remaining", "window": "weekly", "remaining_fraction": 1},
+            {"id": "3p-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0, "disabled": true}
+          ]
+        },
+        {
+          "name": "Orchestrator (Argon)",
+          "buckets": [
+            {"id": "argon-5h", "name": "Five Hour Limit Remaining", "window": "5h", "remaining_fraction": 0.1, "reset_time": "2026-11-27T17:00:00Z"}
+          ]
+        }
+      ]
+    }
+  }
+}

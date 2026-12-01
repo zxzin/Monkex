@@ -36,10 +36,7 @@ jobs:
       - name: Python regression tests
         shell: bash
         run: |
-          python -m unittest discover -s tests -p 'test_monkex_*.py'
-          for suite in activity runtime token_meter weekly_quota; do
-            python -m unittest discover -s tests -p "test_work_twin_${suite}.py" || exit 1
-          done
+          python -m unittest discover -s tests -p 'test_*.py'
       - name: UI regression tests
         shell: bash
         run: for suite in tests/test_*.cjs; do node "$suite" || exit 1; done
