@@ -25,6 +25,7 @@ const COLLAPSED_WIDTH: f64 = 76.0;
 const COLLAPSED_HEIGHT: f64 = 76.0;
 const COMPACT_WIDTH: f64 = 344.0;
 const COMPACT_HEIGHT: f64 = 420.0;
+const MIN_COMPACT_HEIGHT: f64 = 180.0;
 const WINDOW_MARGIN: f64 = 18.0;
 const REMINDER_WIDTH: f64 = 196.0;
 
@@ -378,8 +379,38 @@ fn stop_backend_process(mut process: Child) {
     let _ = process.wait();
 }
 
-fn compact_height(height: Option<f64>) -> f64 {
-    height.filter(|value| value.is_finite()).unwrap_or(COMPACT_HEIGHT).clamp(180.0, COMPACT_HEIGHT)
+#[derive(Clone, Copy, PartialEq)]
+struct BoardWorkArea {
+    position: PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    scale: f64,
+}
+
+#[derive(Default)]
+struct BoardSizeRequest(Mutex<(Option<f64>, Option<BoardWorkArea>)>);
+
+fn board_work_area(window: &WebviewWindow) -> Option<BoardWorkArea> {
+    let monitor = window.current_monitor().ok().flatten().or_else(|| window.primary_monitor().ok().flatten())?;
+    let area = monitor.work_area();
+    Some(BoardWorkArea { position: area.position, size: area.size, scale: monitor.scale_factor() })
+}
+
+fn compact_height(height: Option<f64>, area: Option<BoardWorkArea>, bounded: bool) -> f64 {
+    let screen_limit = area.and_then(|area| {
+        let available = f64::from(area.size.height) / area.scale;
+        (available.is_finite() && available > 0.0).then(|| {
+            // Keep the resting edge margin on normal screens, and use the entire
+            // available height when the display cannot fit a regular minimum board.
+            (available - WINDOW_MARGIN).max(MIN_COMPACT_HEIGHT).min(available)
+        })
+    });
+    let limit = match screen_limit {
+        Some(limit) if !bounded => limit,
+        Some(limit) => limit.min(COMPACT_HEIGHT),
+        None => COMPACT_HEIGHT,
+    };
+    height.filter(|value| value.is_finite()).unwrap_or(COMPACT_HEIGHT)
+        .clamp(MIN_COMPACT_HEIGHT.min(limit), limit)
 }
 
 fn pointer_in_bounds(cursor: PhysicalPosition<f64>, origin: PhysicalPosition<i32>, size: tauri::PhysicalSize<u32>) -> bool {
@@ -415,9 +446,11 @@ fn pet_pointer_inside(window: WebviewWindow) -> Result<bool, String> {
 
 #[tauri::command]
 fn set_pet_view(window: WebviewWindow, view: String, height: Option<f64>, activate: Option<bool>) -> Result<(), String> {
-    let (width, height) = match view.as_str() {
-        "collapsed" => (COLLAPSED_WIDTH, COLLAPSED_HEIGHT),
-        "compact" => (COMPACT_WIDTH, compact_height(height)),
+    let area = board_work_area(&window);
+    let (width, height, requested) = match view.as_str() {
+        "collapsed" => (COLLAPSED_WIDTH, COLLAPSED_HEIGHT, None),
+        "compact" => (COMPACT_WIDTH, compact_height(height, area, WORKBUDDY),
+            Some(height.filter(|value| value.is_finite()).unwrap_or(COMPACT_HEIGHT))),
         _ => return Err("窗口模式无效".to_string()),
     };
     // Acquire focus when opening the tree, while ordinary feed resizes leave
@@ -425,7 +458,10 @@ fn set_pet_view(window: WebviewWindow, view: String, height: Option<f64>, activa
     let was_collapsed = window.inner_size().map_err(|error| error.to_string())?
         .to_logical::<f64>(window.scale_factor().map_err(|error| error.to_string())?)
         .width <= COLLAPSED_WIDTH + 1.0;
-    resize_window(&window, width, height)?;
+    if let Ok(mut request) = window.state::<BoardSizeRequest>().0.lock() {
+        *request = (requested, area);
+    }
+    resize_window(&window, width, height, area)?;
     if view == "compact" && was_collapsed && activate.unwrap_or(true) {
         window.set_focus().map_err(|error| error.to_string())?;
     }
@@ -583,40 +619,58 @@ fn start_backend(app: &tauri::AppHandle) -> Result<Option<Child>, String> {
 }
 
 fn set_window_mode(window: &WebviewWindow, expanded: bool) -> Result<(), String> {
-    let (width, height) = if expanded {
-        (COMPACT_WIDTH, COMPACT_HEIGHT)
+    let area = board_work_area(window);
+    let request = window.state::<BoardSizeRequest>();
+    let current_request = request.0.lock().ok().and_then(|current| current.0);
+    let requested = expanded.then(|| current_request.unwrap_or(COMPACT_HEIGHT));
+    let (width, height) = if let Some(height) = requested {
+        (COMPACT_WIDTH, compact_height(Some(height), area, WORKBUDDY))
     } else {
         (COLLAPSED_WIDTH, COLLAPSED_HEIGHT)
     };
-    resize_window(window, width, height)
+    if let Ok(mut request) = request.0.lock() {
+        *request = (requested, area);
+    }
+    resize_window(window, width, height, area)
 }
 
-fn resize_window(window: &WebviewWindow, width: f64, height: f64) -> Result<(), String> {
+fn resize_window(window: &WebviewWindow, width: f64, height: f64, area: Option<BoardWorkArea>) -> Result<(), String> {
     let old_position = window.outer_position().map_err(|error| error.to_string())?;
     let old_size = window.outer_size().map_err(|error| error.to_string())?;
     let scale = window.scale_factor().map_err(|error| error.to_string())?;
-    window
-        .set_size(LogicalSize::new(width, height))
-        .map_err(|error| error.to_string())?;
-    let right = old_position.x + old_size.width as i32;
-    let bottom = old_position.y + old_size.height as i32;
     let new_width = (width * scale).round() as i32;
     let new_height = (height * scale).round() as i32;
-    let mut x = right - new_width;
-    let mut y = bottom - new_height;
-    if let Ok(Some(monitor)) = window.current_monitor() {
-        let area = monitor.work_area();
-        let left = area.position.x;
-        let top = area.position.y;
-        let max_x = left + area.size.width as i32 - new_width;
-        let max_y = top + area.size.height as i32 - new_height;
-        x = x.clamp(left, max_x.max(left));
-        y = y.clamp(top, max_y.max(top));
-    }
-    window
-        .set_position(PhysicalPosition::new(x, y))
-        .map_err(|error| error.to_string())?;
+    let target = board_position(old_position, old_size, new_width, new_height, area);
+    // Queue both operations in order; an earlier mode change may still be pending in AppKit.
+    window.set_size(LogicalSize::new(width, height)).map_err(|error| error.to_string())?;
+    window.set_position(target).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+fn board_position(old: PhysicalPosition<i32>, old_size: tauri::PhysicalSize<u32>, width: i32, height: i32, area: Option<BoardWorkArea>) -> PhysicalPosition<i32> {
+    let x = old.x + old_size.width as i32 - width;
+    let y = old.y + old_size.height as i32 - height;
+    let Some(area) = area else { return PhysicalPosition::new(x, y); };
+    let left = area.position.x;
+    let top = area.position.y;
+    PhysicalPosition::new(x.clamp(left, left + (area.size.width as i32 - width).max(0)),
+                         y.clamp(top, top + (area.size.height as i32 - height).max(0)))
+}
+
+fn refit_board_on_display_change(app: &tauri::AppHandle) {
+    if WORKBUDDY { return; }
+    let Some(window) = app.get_webview_window("main") else { return; };
+    let area = board_work_area(&window);
+    let request = app.state::<BoardSizeRequest>();
+    let height = {
+        let Ok(mut request) = request.0.lock() else { return; };
+        if request.1 == area { return; }
+        request.1 = area;
+        request.0
+    };
+    if let Some(height) = height {
+        let _ = resize_window(&window, COMPACT_WIDTH, compact_height(Some(height), area, false), area);
+    }
 }
 
 fn position_initial_window(window: &WebviewWindow) {
@@ -677,6 +731,7 @@ pub fn run() {
             let child = start_backend(app.handle())?;
             app.manage(BackendProcess(Mutex::new(child)));
             app.manage(ReminderStore::default());
+            app.manage(BoardSizeRequest::default());
             let config = app
                 .config()
                 .app
@@ -693,6 +748,9 @@ pub fn run() {
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::Focused(focused) = event {
                     notify_shared_focus(&event_app, *focused);
+                }
+                if matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) {
+                    refit_board_on_display_change(&event_app);
                 }
                 if matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }) {
                     let _ = position_input_reminders(&event_app);
@@ -882,12 +940,38 @@ mod tests {
         assert!(!pointer_in_bounds(PhysicalPosition::new(f64::NAN,300.0),origin,size));
     }
     #[test]
-    fn compact_size_is_bounded_and_defaults_to_dense_board() {
-        assert_eq!(compact_height(None), 420.0);
-        assert_eq!(compact_height(Some(f64::NAN)), 420.0);
-        assert_eq!(compact_height(Some(f64::INFINITY)), 420.0);
-        assert_eq!(compact_height(Some(-10.0)), 180.0);
-        assert_eq!(compact_height(Some(230.0)), 230.0);
-        assert_eq!(compact_height(Some(1000.0)), 420.0);
+    fn compact_size_fits_content_and_caps_at_the_current_work_area() {
+        let area = BoardWorkArea {
+            position: PhysicalPosition::new(-2880, 64),
+            size: tauri::PhysicalSize::new(2880, 1600),
+            scale: 2.0,
+        };
+        assert_eq!(compact_height(None, Some(area), false), 420.0);
+        assert_eq!(compact_height(Some(f64::NAN), Some(area), false), 420.0);
+        assert_eq!(compact_height(Some(f64::INFINITY), Some(area), false), 420.0);
+        assert_eq!(compact_height(Some(-10.0), Some(area), false), 180.0);
+        assert_eq!(compact_height(Some(230.0), Some(area), false), 230.0);
+        assert_eq!(compact_height(Some(600.0), Some(area), false), 600.0);
+        assert_eq!(compact_height(Some(1000.0), Some(area), false), 782.0);
+        assert_eq!(compact_height(Some(1000.0), None, false), 420.0);
+        assert_eq!(compact_height(Some(1000.0), Some(area), true), 420.0);
+        let small = BoardWorkArea { size: tauri::PhysicalSize::new(640, 300), ..area };
+        assert_eq!(compact_height(Some(600.0), Some(small), false), 150.0);
+        assert_eq!(compact_height(Some(-10.0), Some(small), false), 150.0);
+    }
+    #[test]
+    fn growing_board_preserves_the_bottom_right_anchor_and_fits_negative_origin_display() {
+        let area = BoardWorkArea {
+            position: PhysicalPosition::new(-2880, 64),
+            size: tauri::PhysicalSize::new(2880, 1600),
+            scale: 2.0,
+        };
+        let old = PhysicalPosition::new(-188, 1476);
+        let old_size = tauri::PhysicalSize::new(152, 152);
+        let tall = board_position(old, old_size, 688, 1564, Some(area));
+        assert_eq!(tall, PhysicalPosition::new(-724, 64));
+        assert_eq!(board_position(tall, tauri::PhysicalSize::new(688, 1564), 152, 152, Some(area)), old);
+        let near_top = PhysicalPosition::new(-188, 100);
+        assert_eq!(board_position(near_top, old_size, 688, 1200, Some(area)), PhysicalPosition::new(-724, 64));
     }
 }

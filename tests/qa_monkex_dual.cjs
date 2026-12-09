@@ -70,7 +70,9 @@ async function assertTopbar(page){
   assert.ok(contained(parts.chrome,parts.picker)&&parts.picker.top-parts.title.bottom>=2.5&&Math.abs(parts.picker.left-parts.title.left)<=1,`source sits below the wordmark with 3px breathing room: ${JSON.stringify(parts)}`);
   assert.ok(parts.picker.height>=24&&parts.picker.width>=24,'source chip meets the compact desktop target');
   const standalone=await scopeIsSelected(page,'codex');
-  assert.equal(parts.chrome.height,standalone?59:61,'the brand spacing preserves the original topbar height');
+  const scope=await sourceToggle(page).getAttribute('data-scope');
+  assert.equal(parts.chrome.height,{all:55,codex:59,antigravity:61}[scope],'the dual header is tighter and both single-source headers retain their height');
+  assert.equal(parts.filters.height,scope==='all'?24:28,'only the dual tabs use the compact height');
   if(standalone){
     assert.ok(visible(parts.weekly)&&parts.health.right<=parts.weekly.left+.5&&parts.weekly.right<=parts.coin.left+.5,'weekly number sits between the health monkey and refresh coin');
     assert.ok(!parts.weekly.clipped&&parts.account.top>=parts.chrome.bottom-.5&&parts.account.bottom<=parts.filters.top+.5,'account row sits below the original toolbar');
@@ -171,7 +173,7 @@ async function measureDrawnSources(page,screenshot,targets){
   }
   return thickness;
 }
-// Sample the two provider columns and their shared period rows in the browser raster.
+// Sample the provider bands in the browser raster, away from text and rounded corners.
 async function assertQuotaPaint(page,screenshot){
   const surface=await page.evaluate(async data=>{
     const img=new Image();img.src='data:image/png;base64,'+data;await img.decode();
@@ -182,25 +184,26 @@ async function assertQuotaPaint(page,screenshot){
     const rgb=(x,y)=>Array.from(ctx.getImageData(Math.floor((x-origin.x)*devicePixelRatio),Math.floor((y-origin.y)*devicePixelRatio),1,1).data).slice(0,3);
     const cards=[...document.querySelectorAll('.source-quotas button')].filter(n=>n.getBoundingClientRect().width>0);
     const samples=cards.map(c=>{const r=c.getBoundingClientRect();return rgb(r.right-3,r.top+r.height/2)});
-    const bands=cards.map(card=>['week','short'].map(period=>{
-      const row=card.querySelector('.q-cell[data-period='+period+']').getBoundingClientRect();
-      return rgb(row.right-4,row.top+row.height/2);
-    }));
+    const bands=scope==='all'?['codex','gemini','claude'].map(model=>{
+      const row=document.querySelector(`.q-cell[data-period=short][data-model=${model}]`).getBoundingClientRect();
+      return rgb(row.right-3,row.top+row.height/2);
+    }):[];
     return {scope,samples,bands};
   },screenshot.toString('base64'));
   if(surface.scope==='all'){
-    const [c,a]=surface.samples;assert.ok(c&&a&&c[2]>c[1]&&a[2]>a[0],'purple and blue surfaces distinguish the two providers');
-    for(const [weekly,short] of surface.bands)assert.notDeepEqual(weekly,short,'weekly and five-hour rows remain visually distinct');
+    const [c,g,p]=surface.bands;
+    assert.ok(c[2]>c[1]&&g[2]>g[0]&&p[2]>p[0]&&c[0]>g[0]&&c[0]>p[0],`purple Codex and blue Antigravity bands distinguish providers: ${JSON.stringify(surface.bands)}`);
   }else assert.equal(surface.samples.length,surface.scope==='codex'?0:1,'only Antigravity has a standalone source card');
   return surface;
 }
 async function assertUsableBoard(page){
   const layout=await page.evaluate(()=>{
     const app=document.querySelector('#appShell').getBoundingClientRect();
-    return {width:innerWidth,height:innerHeight,scroll:document.documentElement.scrollWidth,right:app.right,bottom:app.bottom,list:document.querySelector('#taskList').clientHeight};
+    const list=document.querySelector('#taskList'),card=list.querySelector('.task-button');
+    return {width:innerWidth,height:innerHeight,scroll:document.documentElement.scrollWidth,right:app.right,bottom:app.bottom,board:app.height,list:list.clientHeight,card:card?.getBoundingClientRect().height??0};
   });
   assert.ok(layout.scroll<=layout.width&&layout.right<=layout.width+1&&layout.bottom<=layout.height+1,`board fits inside the desktop viewport: ${JSON.stringify(layout)}`);
-  assert.ok(layout.list>75,`task list keeps usable room with expanded details and short feeds: ${JSON.stringify(layout)}`);
+  assert.ok(layout.board<=layout.height&&layout.list>=layout.card,`the board fits the viewport and leaves room for at least one full task: ${JSON.stringify(layout)}`);
 }
 const agCells=[
   {key:'geminiShort',model:'Gemini',cycle:'5h',value:'agGemini5h',reset:'agGeminiReset'},
@@ -215,12 +218,12 @@ async function assertQuotaTypography(card,id){
     const walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);
     for(let node=walker.nextNode();node;node=walker.nextNode()){
       const text=node.textContent.trim(),parent=node.parentElement;
-      if(!text)continue;
+      if(!text||parent.closest('.q-not-applicable'))continue;
       const range=document.createRange();range.selectNodeContents(node);
       if(!Array.from(range.getClientRects()).some(r=>r.width>0&&r.height>0))continue;
       const style=getComputedStyle(parent);
       if(style.visibility!=='visible')continue;
-      const group=parent.closest('.source-value,.q-not-applicable')?'amount':parent.closest('.source-reset-time')?'reset':'label';
+      const group=parent.closest('.source-value')?'amount':parent.closest('.source-reset-time')?'reset':'label';
       groups[group].push({text,size:parseFloat(style.fontSize),weight:parseFloat(style.fontWeight)});
     }
     return groups;
@@ -231,26 +234,33 @@ async function assertQuotaTypography(card,id){
     assert.ok(entries.length>0&&entries.every(entry=>entry.size>0),`${id}: visible ${group} text has a measurable font size: ${JSON.stringify(entries)}`);
     maxSizes[group]=Math.max(...entries.map(entry=>entry.size));
   }
+  const percentages=textSizes.amount.filter(entry=>entry.text.endsWith('%'));
+  if(percentages.length)maxSizes.percent=Math.max(...percentages.map(entry=>entry.size));
   assert.ok(textSizes.amount.every(entry=>entry.size>maxSizes.label&&(entry.text==='—'||entry.weight>=600)),`${id}: the compact percentage remains larger and bolder than the labels: ${JSON.stringify(textSizes)}`);
   return maxSizes;
 }
 async function assertQuotaStrip(page,scope='all',typeReport=null){
   const strip=page.locator('.source-quotas');
   const {root,codex,ag}=await measure(strip,{codex:'#codexSummary',ag:'#agSummary'});
-  const expectedHeight={all:88,codex:0,antigravity:44}[scope];
-  assert.ok(Math.abs(root.height-expectedHeight)<=1.1,`${scope}: preserve the selected mode's native quota height (${root.height} vs ${expectedHeight})`);
+  const expectedHeight={all:72,codex:0,antigravity:44}[scope];
+  assert.ok(Math.abs(root.height-expectedHeight)<=1.1,`${scope}: quota uses the expected height (${root.height} vs ${expectedHeight})`);
   if(scope==='codex'){
     assert.ok(!visible(codex)&&!visible(ag)&&await page.locator('#quotaResetToggle').isVisible(),'original toolbar controls standalone Codex quota');
     return root.height;
   }else if(scope==='all'){
-    const {guide,week,short,codexWeek,codexShort,geminiWeek,geminiShort,claudeWeek,claudeShort}=await measure(strip,{
-      guide:'.quota-period-guide',week:'.quota-period-guide span:first-child',short:'.quota-period-guide span:last-child',
+    const {guide,week,short,codexName,geminiName,claudeName,codexWeek,codexShort,geminiWeek,geminiShort,claudeWeek,claudeShort}=await measure(strip,{
+      guide:'.quota-period-guide',week:'.quota-period-guide span:nth-child(2)',short:'.quota-period-guide span:last-child',
+      codexName:'#codexSummary>.q-head',geminiName:'.q-gemini',claudeName:'.q-claude',
       codexWeek:'#codexSummary .q-cell[data-period=week]',codexShort:'#codexSummary .q-cell[data-period=short]',
       geminiWeek:'[data-model=gemini][data-period=week]',geminiShort:'[data-model=gemini][data-period=short]',
       claudeWeek:'[data-model=claude][data-period=week]',claudeShort:'[data-model=claude][data-period=short]',
     });
-    assert.ok([guide,codex,ag].every(part=>visible(part)&&contained(root,part))&&Math.abs(codex.left-guide.right)<=1&&Math.abs(ag.left-codex.right)<=1,'two provider buttons share a single frame with the period gutter');
-    assert.ok(week.bottom<=short.top+.5&&[codexWeek,geminiWeek,claudeWeek].every(cell=>Math.abs(cell.top-week.top)<=1)&&[codexShort,geminiShort,claudeShort].every(cell=>Math.abs(cell.top-short.top)<=1),'three values align with each shared period, weekly first');
+    assert.equal(await strip.locator('.quota-period-guide span').count(),3,'one header labels the model and two period columns');
+    assert.ok([guide,codex,ag].every(part=>visible(part)&&contained(root,part)&&Math.abs(part.width-root.width)<=2)&&Math.abs(codex.top-guide.bottom)<=1&&Math.abs(ag.top-codex.bottom)<=1,'header and two provider buttons share the full width in adjacent bands');
+    const rows=[[codexWeek,codexShort],[geminiWeek,geminiShort],[claudeWeek,claudeShort]];
+    assert.ok(rows.every(([w,s],i)=>Math.abs(w.left-week.left)<=1&&Math.abs(s.left-short.left)<=1&&Math.abs(w.top-s.top)<=1&&(!i||rows[i-1][0].bottom<=w.top+.5)),'Codex, Gemini, Claude/GPT align in order under the weekly and five-hour headers');
+    const names=[codexName,geminiName,claudeName];
+    assert.ok(names.every((n,i)=>visible(n)&&!n.clipped&&n.right<=rows[i][0].left+.5&&Math.abs(midY(n)-midY(rows[i][0]))<=1),`labels fit and align with their model rows: ${JSON.stringify(names)}`);
     assert.equal(codexShort.text,'—','the comparison shows no Codex five-hour reading');
     assert.equal(await strip.locator('.q-not-applicable .source-reset-time,.q-not-applicable time').count(),0,'the non-applicable slot never invents a reset');
     assert.equal(await strip.locator('progress:visible').count(),0,'the ledger is bar-free');
@@ -263,22 +273,25 @@ async function assertQuotaStrip(page,scope='all',typeReport=null){
   for(const [id,slots] of [['codex',[quotaSlots[0]]],['ag',agCells]]){
     if(scope!=='all'&&scope!==(id==='ag'?'antigravity':'codex'))continue;
     const button=page.locator('#'+id+'Summary');await assertHitArea(button,id);
-    const {root:card,...parts}=await measure(button,Object.fromEntries(slots.flatMap(({value,reset})=>[[value,'#'+value],[reset,'#'+reset]])));
+    const {root:card,...parts}=await measure(button,Object.fromEntries(slots.flatMap(({value,reset})=>[
+      [value,'#'+value],[reset,'#'+reset],[`${value}Cell`,`.q-cell:has(#${value})`],
+    ])));
     for(const {value,reset} of slots){
-      const a=parts[value],t=parts[reset];assert.ok(visible(a)&&visible(t)&&!a.clipped&&!t.clipped&&contained(card,a)&&contained(card,t),value+': amount and reset fit the visible provider button');
+      const a=parts[value],t=parts[reset],cell=parts[`${value}Cell`];
+      assert.ok(visible(a)&&visible(t)&&!a.clipped&&!t.clipped&&contained(card,a)&&contained(card,t),`${value}: amount and reset fit the visible provider button: ${JSON.stringify({card,a,t})}`);
       const label=await button.getAttribute('aria-label');
       assert.ok(label&&(a.text==='—'||label.includes(a.text)),id+' accessible name includes actual amount');
-      if(scope==='all')assert.ok(a.bottom<=t.top+1&&Math.abs((a.left+a.right)-(t.left+t.right))<=2,value+': reset sits directly below and centered on its own amount');
+      if(scope==='all')assert.ok(contained(cell,a)&&contained(cell,t)&&a.textRight<=t.textLeft+.5&&Math.abs(midY(a)-midY(t))<=3,`${value}: reset follows its amount in the same cell: ${JSON.stringify({cell,a,t})}`);
     }
     if(scope==='all'&&id==='ag'){
-      for(const [s,w] of [[agCells[0],agCells[1]],[agCells[2],agCells[3]]])assert.ok(parts[w.reset].bottom<=parts[s.value].top+1&&Math.abs((parts[s.value].left+parts[s.value].right)-(parts[w.value].left+parts[w.value].right))<=2,'weekly precedes 5h within each model column');
-      assert.ok(parts.agGemini5h.right<=parts.agClaudeGpt5h.left+1,'models occupy side-by-side columns');
+      for(const [s,w] of [[agCells[0],agCells[1]],[agCells[2],agCells[3]]])assert.ok(parts[w.reset].textRight<=parts[s.value].textLeft+.5&&Math.abs(midY(parts[w.value])-midY(parts[s.value]))<=1,'weekly precedes five hours on each model row');
+      assert.ok(parts.agGemini5h.bottom<=parts.agClaudeGpt5h.top+.5,'Gemini is above Claude/GPT');
     }else if(scope==='antigravity'){
       for(let i=1;i<agCells.length;i++)assert.ok(parts[agCells[i-1].value].right<=parts[agCells[i].value].left+1&&Math.abs(midY(parts[agCells[0].value])-midY(parts[agCells[i].value]))<=1,'the original 5h/week readings share one horizontal line');
     }
     report[id]=await assertQuotaTypography(button,id);
   }
-  if(scope==='all')assert.equal(report.codex.amount,report.ag.amount,'provider percentages are the same visual weight and size');
+  if(scope==='all'&&report.codex.percent&&report.ag.percent)assert.equal(report.codex.percent,report.ag.percent,'observed provider percentages share the same size');
   if(typeReport)typeReport[scope]=report;
   return root.height;
 }
@@ -304,6 +317,8 @@ async function assertHealthReading(page,value){
   await reading.click();
   assert.equal(await health.getAttribute('aria-expanded'),'true','click on the score opens health details');
   assert.ok(await details.isVisible());
+  const frame=await page.locator('#appShell').boundingBox(),panel=await details.boundingBox();
+  assert.ok(frame.height>=300&&frame.height<=page.viewportSize().height&&panel.y>=frame.y&&panel.y+panel.height<=frame.y+frame.height+1,'health details stay within the visible frame');
   assert.equal(await page.locator('#healthScoreValue').innerText(),value==='—'?value:`${value} /100`);
   await page.keyboard.press('Escape');
   assert.equal(await health.getAttribute('aria-expanded'),'false');
@@ -369,7 +384,7 @@ async function tabToSummary(page,target){
   const layouts={};
   const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
   try{
-    for(const lang of ['en','zh'])for(const width of [300,344])for(const dpr of [2,1]){
+    for(const lang of ['zh','en'])for(const width of [344,300])for(const dpr of [2,1]){
       const page=await browser.newPage({viewport:{width,height:420},deviceScaleFactor:dpr,locale:lang==='en'?'en-US':'zh-CN',timezoneId:'Asia/Shanghai'});
       const capture=(key,raster=false)=>dpr===2||raster?page.locator('#appShell').screenshot({path:dpr===2?path.join(out,`${lang}-${width}-${key}.png`):undefined}):null;
       const captureHeader=async key=>{
@@ -443,6 +458,25 @@ async function tabToSummary(page,target){
       const topbarSpacing={all:await assertTopbar(page)};
       const allQuotaHeight=await assertQuotaStrip(page,'all',quotaTypography);await assertUsableBoard(page);
       const both=await capture('collapsed',true);
+      if(dpr===2)await page.locator('.source-quotas').screenshot({path:path.join(out,`${lang}-${width}-quota.png`)});
+      if(lang==='zh'&&width===344&&dpr===2){
+        await page.evaluate(()=>{
+          const now=Date.parse('2026-12-09T13:00:00+08:00')/1000;
+          const values=[
+            ['codexQuotaValue','codexWeeklyReset',68,'2026-12-13T16:32:00+08:00'],
+            ['agGeminiWeekly','agGeminiWeeklyReset',46,'2026-12-13T15:05:00+08:00'],
+            ['agGemini5h','agGeminiReset',34,'2026-12-09T14:41:00+08:00'],
+            ['agClaudeGptWeekly','agClaudeGptWeeklyReset',23,'2026-12-11T13:49:00+08:00'],
+            ['agClaudeGpt5h','agClaudeGptReset',86,'2026-12-09T17:05:00+08:00'],
+          ];
+          for(const [id,reset,pct,iso] of values){
+            setSummaryReading(id,`${pct}%`,pct,'fresh');
+            renderSummaryReset(reset,Date.parse(iso)/1000,now);
+          }
+        });
+        await page.locator('.source-quotas').screenshot({path:path.join(out,'zh-344-quota-reference.png')});
+        await page.evaluate(fixtureNow=>renderSourcePanel(fixtureNow),now);
+      }
       await captureHeader('collapsed');
       const dualStrokes=await assertDrawnSources(page,both);
       const quotaSurface={all:await assertQuotaPaint(page,both)};
@@ -589,22 +623,41 @@ async function tabToSummary(page,target){
         return {text:e.textContent,visible:text.height>0&&text.top>=list.top&&text.bottom<=list.bottom};
       });
       assert.ok(empty.visible,`the empty board fits its complete sync message: ${JSON.stringify(empty)}`);
+      layout.empty=await position();
       feed.health.app_server='online';feed.health.usage.weekly={...knownWeekly};feed.antigravity={state:'available',quota};
+      feed.threads=[originalThreads[0]];
+      await page.evaluate(()=>refresh());
+      layout.short=await position();
+      assert.equal(await page.locator('.task-button').count(),1);
+      assert.ok(layout.empty['#appShell'].height<layout.short['#appShell'].height&&layout.short['#appShell'].height<page.viewportSize().height,'the board uses only the space needed for an empty or short feed');
+      const shortRemainder=await page.locator('#taskList').evaluate(e=>e.getBoundingClientRect().bottom-e.lastElementChild.getBoundingClientRect().bottom-parseFloat(getComputedStyle(e).paddingBottom));
+      assert.ok(shortRemainder>=-.01&&shortRemainder<=1.01,`short feed leaves only the intended bottom padding: ${shortRemainder}px`);
       feed.threads=[...originalThreads,...Array.from({length:6},(_,i)=>task(`codex-extra-${i}`,'codex',`${pick('演示任务','Demo task')} ${i+1}`,'running',pick('正在核对功能状态','Checking feature status')))];
       await page.evaluate(()=>refresh());
+      const list=page.locator('#taskList'),desktopHeight=900,shortViewportHeight=page.viewportSize().height;
+      await page.setViewportSize({width,height:desktopHeight});
+      layout.tall=await position();
+      assert.ok(layout.tall['#appShell'].height>shortViewportHeight&&layout.tall['#appShell'].height<desktopHeight,'the window grows beyond the previous cap to fit more tasks');
+      const tallContent=await list.evaluate(e=>({overflow:e.scrollHeight-e.clientHeight,bottomGap:e.getBoundingClientRect().bottom-e.lastElementChild.getBoundingClientRect().bottom-parseFloat(getComputedStyle(e).paddingBottom)}));
+      assert.ok(tallContent.overflow<=1&&Math.abs(tallContent.bottomGap)<=1,`every task fits in the content-sized tall board: ${JSON.stringify(tallContent)}`);
+      await page.setViewportSize({width,height:shortViewportHeight});
       layout.full=await position();
-      const list=page.locator('#taskList');
-      assert.equal(layout.full['#appShell'].height,420,'busy board uses the full native 420px height');
-      assert.ok(layout.full['#taskList'].height+allQuotaHeight>=289,`task room and primary quota together retain their full-board budget: ${JSON.stringify(layout.full)}`);
+      assert.equal(layout.full['#appShell'].height,shortViewportHeight,'the busy board fits the smaller viewport');
+      assert.ok(layout.full['#taskList'].height>=175,`compact chrome preserves space for busy tasks: ${JSON.stringify(layout.full)}`);
+      await capture('full');
       const scrolled=await list.evaluate(e=>{
         const chrome=document.querySelector('.topbar'),chromeTop=chrome.getBoundingClientRect().top;
         e.scrollTop=e.scrollHeight;
         const list=e.getBoundingClientRect(),last=e.querySelector('.task-button:last-child').getBoundingClientRect();
         const result=e.scrollTop>0&&last.top>=list.top&&last.bottom<=list.bottom&&chrome.getBoundingClientRect().top===chromeTop;
-        e.scrollTop=0;
         return result;
       });
       assert.ok(scrolled,'the last task scrolls fully into view without moving the chrome');
+      const endScroll=await list.evaluate(e=>e.scrollTop);
+      await page.evaluate(()=>syncBoardSize());
+      assert.deepEqual(await position(),layout.full,'scrolling and remeasuring retain the board and toolbar geometry');
+      assert.equal(await list.evaluate(e=>e.scrollTop),endScroll,'board remeasurement preserves the current scroll position');
+      await list.evaluate(e=>{e.scrollTop=0;});
       feed.threads=originalThreads;await page.evaluate(()=>refresh());
       await selectScope(page,'codex');
       const codexSummary=page.locator('#codexSummary');
@@ -707,7 +760,6 @@ async function tabToSummary(page,target){
       assert.equal(await agDetail.locator('details,summary').count(),0,'one expansion shows AG values and reset times');
       await Promise.all(expandedResets().map((node,i)=>assertResetReading(node,[resetAt(48),resetAt(2),resetAt(96),resetAt(3)][i])));
       layout.expanded=await assertAgOpenGeometry(page);
-      assert.ok(layout.expanded.listHeight+allQuotaHeight>=169,'the expanded details preserve their combined primary-quota and task-area budget');
       await assertUsableBoard(page);
       if(lang==='en')assert.doesNotMatch(await agDetail.innerText(),/\p{Script=Han}/u,'English quota detail uses localized copy');
       await captureHeader('expanded-focus');
@@ -764,7 +816,12 @@ async function tabToSummary(page,target){
       assert.equal(await page.locator('#agClaudeGpt5h').getAttribute('data-state'),'stale');
       assert.deepEqual(await expandValues(),['7%','—','64%','0%'],'a stale snapshot preserves a measured zero');
       await assertQuotaStrip(page);layout.staleExpanded=await assertAgOpenGeometry(page,{allowTaskScroll:true});
+      layout.staleExpanded.board=(await page.locator('#appShell').boundingBox()).height;
+      assert.ok(layout.staleExpanded.board<=page.viewportSize().height,'long stale detail messages stay within the work area');
       await capture('stale-cli');
+      await agSummary.click();
+      assert.ok(await agDetail.isHidden()&&(await page.locator('#appShell').boundingBox()).height<layout.staleExpanded.board,'closing exceptional details shrinks the frame');
+      await agSummary.click();
       feed.antigravity.quota={...stale,groups:stale.groups.map(g=>({...g,windows:g.windows.map(w=>w.remaining_percent===0||g.label.startsWith('Gemini')&&w.label==='weekly'?{...w,resets_at:resetAt(-1)}:w)}))};
       await page.evaluate(()=>refresh());
       await assertAgReadings(page,['—','—','—','64%']);
@@ -811,7 +868,9 @@ async function tabToSummary(page,target){
       offline=true;await page.evaluate(()=>refresh());
       assert.equal(await ag.getAttribute('data-status'),'pending');assert.ok(await ag.isDisabled());
       offline=false;await page.evaluate(()=>refresh());assert.equal(await ag.getAttribute('data-status'),'running');assert.ok(await ag.isEnabled());
-      feed.antigravity.quota={state:'unavailable',groups:[]};await page.evaluate(()=>refresh());
+      feed.antigravity.quota={state:'unavailable',groups:[]};
+      // Drain a poll that may have started before the fixture changed.
+      await page.evaluate(async()=>{await state.refreshPromise;await refresh();});
       await assertAgReadings(page,unavailableAmounts);
       await page.reload();await page.locator('[data-thread-id="ag:a"]').waitFor();
       assert.ok(await scopeIsSelected(page,'antigravity'));
@@ -829,6 +888,6 @@ async function tabToSummary(page,target){
       console.log(`${layoutKey}: strip ${layout.full['.source-quotas'].height}px, full-board task list ${layout.full['#taskList'].height}px, expanded details ${layout.expanded.detailsHeight}px, expanded task list ${layout.expanded.listHeight}px.`);
     }
     fs.writeFileSync(path.join(out,'layout.json'),JSON.stringify(layouts,null,2)+'\n');
-    console.log('PASS: compact source picker, shared weekly and five-hour ledger, original single-source views, live refresh, unknown and zero, and task room at 300/344 × 420 (1× and 2×).');
+    console.log('PASS: model rows, original single-source views, live refresh, unknown and zero, and adaptive task room at 300/344px (1× and 2×).');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

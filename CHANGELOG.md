@@ -1,5 +1,14 @@
 # Changelog
 
+## Source update · 2026-12-09
+
+**Codex × Antigravity 双端版（macOS）** · 适合同时使用两款客户端的用户。用同一看板查看任务和额度，也可以切换至任一单端视图。Antigravity 任务接入需要 macOS 辅助功能权限，额度自动同步使用已登录的官方 CLI。
+
+**Dual-client edition (macOS)** · For people who use both Codex and Antigravity. This is the `main` source snapshot. The public installer remains `v0.1.2 Preview` (checked 2026-12-09).
+
+- Fit the expanded board to the complete current task list. The native window grows to the available display work area, then scrolls any remaining rows, and shrinks as tasks or details close. The collapsed tree, native width and WorkBuddy preview limit are preserved.
+- Use a 72px combined quota ledger with purple Codex and blue Gemini / Claude/GPT rows. Weekly and 5-hour columns show their percentages beside their reset times. Preserve source details, the individual quota layouts and the existing chrome and task cards.
+
 ## Source update · 2026-12-01
 
 Current `main` source snapshot; package metadata remains `0.1.2`. This update creates no release tag or public installer. Public downloads remain the separate `v0.1.2 Preview` release from 2026-09-09 (checked 2026-12-01).

@@ -45,21 +45,35 @@ assert.match(html,/<div id="greetMonkey"/,'avatar is a display and weekly counte
 const elements=new Map(),styles={},timers=new Map(),modes=[],writes=[],calls=[];let timerId=0;
 const $=id=>{if(!elements.has(id))elements.set(id,{hidden:true,value:'',offsetHeight:id==='systemBanner'?112:id==='quotaDetails'?80:0,focus(){this.focused=true;},setAttribute(k,v){this[k]=v;}});return elements.get(id);};
 const state={threads:[],mode:'compact',petMode:true,pinned:false,boardSize:0,selectionRevision:0,autoCollapseTimer:null,hoverCollapseTimer:null,pointerInside:false,navigation:{pending:null,navigate:async()=>true}};
+let taskContent=142;
+const app=$('appShell'),list=$('taskList');
+const listTop=()=>12+80+($('quotaDetails').hidden?0:$('quotaDetails').offsetHeight)+($('systemBanner').hidden?0:$('systemBanner').offsetHeight);
+app.hidden=false;app.clientTop=1;app.getBoundingClientRect=()=>({top:12});
+list.scrollTop=0;list.getBoundingClientRect=()=>({top:listTop()});
+list.lastElementChild={getBoundingClientRect:()=>({bottom:listTop()+taskContent-list.scrollTop})};
+const getComputedStyle=()=>({paddingBottom:'8px',borderBottomWidth:'1px'});
 const ctx={state,$,setSourcePickerOpen(open){$('sourceSwitch').hidden=!open;},clearTimeout:id=>timers.delete(id),setTimeout:(fn,ms)=>{timers.set(++timerId,{fn,ms});return timerId;},
-  document:{documentElement:{style:{setProperty:(k,v)=>styles[k]=v}}},localStorage:{setItem:(...args)=>writes.push(args)},
+  getComputedStyle,document:{documentElement:{style:{setProperty:(k,v)=>styles[k]=v}}},localStorage:{setItem:(...args)=>writes.push(args)},
   filtered:()=>Array.from({length:3}),flatTaskView:()=>false,projectGroups:cards=>[{cards}],renderList(){},mode:value=>{state.mode=value;modes.push(value);},
   invokeDesktop:(name,args)=>{calls.push({name,args});return Promise.resolve();}};
 vm.createContext(ctx);
 vm.runInContext(source.slice(source.indexOf('function boardHeight('),source.indexOf('function bind(')),ctx);
 (async()=>{
-  assert.equal(ctx.boardHeight(0),180);assert.equal(ctx.boardHeight(3),230);
-  assert.equal(ctx.boardHeight(7),414);assert.equal(ctx.boardHeight(100),420);
-  assert.equal(ctx.boardHeight(3,112),342);
-  ctx.syncBoardSize();assert.equal(styles['--board-height'],'328px','visible quota detail panel contributes its measured height');
-  assert.equal(calls[0].args.height,328);assert.equal(calls[0].args.activate,true);ctx.syncBoardSize();assert.equal(calls.length,1,'unchanged size has no native IPC');
-  $('quotaDetails').offsetHeight=170;ctx.syncBoardSize();assert.equal(styles['--board-height'],'418px','opening card expiries expands the board');
-  $('systemBanner').hidden=false;ctx.syncBoardSize();assert.equal(styles['--board-height'],'420px','quota details and error banner retain native maximum height');
-  $('systemBanner').hidden=true;$('quotaDetails').offsetHeight=80;ctx.syncBoardSize();assert.equal(styles['--board-height'],'328px','closing details restores compact sizing');
+  assert.equal(ctx.boardHeight(0),180);assert.equal(ctx.boardHeight(110.2,129.15),240);
+  assert.equal(ctx.boardHeight(500,95),595);assert.equal(ctx.boardHeight(500,95,420),420);
+  ctx.syncBoardSize();assert.equal(styles['--board-height'],'231px','content sizing uses the measured list height, bottom padding and frame');
+  assert.equal(calls[0].args.height,231);assert.equal(calls[0].args.activate,true);
+  $('quotaDetails').hidden=false;ctx.syncBoardSize();assert.equal(styles['--board-height'],'311px','opening account details contributes actual height');
+  list.scrollTop=40;const beforeScroll=calls.length;ctx.syncBoardSize();assert.equal(calls.length,beforeScroll,'scroll and repeated polls retain the existing size without additional native IPC');
+  $('systemBanner').hidden=false;ctx.syncBoardSize();assert.equal(styles['--board-height'],'423px','details and notices reserve their full height');
+  state.provider={id:'workbuddy'};ctx.syncBoardSize();assert.equal(styles['--board-height'],'420px','WorkBuddy retains its original maximum');
+  state.provider={id:'codex'};taskContent=900;ctx.syncBoardSize();assert.equal(styles['--board-height'],'1181px','a busy list requests its complete content height');
+  assert.equal(calls.at(-1).args.height,1181,'native geometry clamps the complete height request to the work area');
+  taskContent=142;
+  $('systemBanner').hidden=true;$('quotaDetails').hidden=true;list.scrollTop=0;ctx.syncBoardSize();assert.equal(styles['--board-height'],'231px','closing details restores the original compact size');
+  taskContent=0;ctx.syncBoardSize();assert.equal(styles['--board-height'],'180px','an empty list keeps the minimum frame');
+  $('runtimeHealth').hidden=false;ctx.syncBoardSize();assert.equal(styles['--board-height'],'300px','health details get an independent minimum with an empty feed');
+  $('runtimeHealth').hidden=true;taskContent=142;
   state.mode='collapsed';ctx.expandFromHover();assert.equal(state.mode,'compact','hover opens the collapsed tree');assert.equal(state.pointerInside,true);
   ctx.scheduleHoverCollapse();assert.equal(timers.size,1);let hover=[...timers][0];assert.equal(hover[1].ms,300);timers.delete(hover[0]);hover[1].fn();assert.equal(state.mode,'collapsed','leaving the surface collapses after a short grace period');
   state.mode='compact';ctx.scheduleHoverCollapse();assert.equal(timers.size,1);ctx.expandFromHover();assert.equal(timers.size,0,'returning before the grace period keeps the board open');

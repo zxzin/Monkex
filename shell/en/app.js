@@ -1129,8 +1129,8 @@ async function refresh(force=false) {
   })();
   return state.refreshPromise;
 }
-function boardHeight(count,extra=0,groupCount=0) {
-  return Math.min(420,Math.max(180,92+Math.max(1,count)*46+Math.min(groupCount,7)*18+extra));
+function boardHeight(contentHeight,chromeHeight=0,maxHeight=Infinity) {
+  return Math.min(maxHeight,Math.max(180,Math.ceil(contentHeight+chromeHeight)));
 }
 function positionHealthPopover() {
   const panel=$("runtimeHealth"),anchor=$("runtimeHealthToggle"),app=$("appShell");
@@ -1145,13 +1145,18 @@ function positionHealthPopover() {
 }
 function syncBoardSize(force=false,activate=true) {
   if(state.mode!=="compact")return;
-  const bannerHeight=$("systemBanner").hidden?0:$("systemBanner").offsetHeight,quotaHeight=Number($("quotaDetails")?.offsetHeight)||0;
-  const health=$("runtimeHealth");
-  // The mascot sets the original header height. Count only the new title stack's added space.
-  const sourceHeight=state.antigravity?$("sourcePanel").offsetHeight+Math.max(0,$("dragArea").offsetHeight-$("greetMonkey").offsetHeight):0;
-  const extra=bannerHeight+quotaHeight+sourceHeight;
-  const cards=filtered();
-  const height=Math.max(boardHeight(cards.length,extra,flatTaskView()?0:projectGroups(cards).length),health&&!health.hidden?300:0);
+  const app=$("appShell"),list=$("taskList"),health=$("runtimeHealth");
+  const appStyle=getComputedStyle(app);
+  const listTop=list.getBoundingClientRect().top;
+  // Measure the last rendered row in scroll coordinates. The viewport itself
+  // stretches to fill the window, so scrollHeight includes any unused space.
+  const last=list.lastElementChild;
+  const paddingBottom=parseFloat(getComputedStyle(list).paddingBottom)||0;
+  const contentHeight=(last?Math.max(0,last.getBoundingClientRect().bottom-listTop+list.scrollTop):0)+paddingBottom;
+  const chromeHeight=listTop-app.getBoundingClientRect().top+(parseFloat(appStyle.borderBottomWidth)||0);
+  // The native monitor work area (or browser viewport) sets the visible limit.
+  const maxHeight=state.provider?.id==="workbuddy"?420:Infinity;
+  const height=Math.max(boardHeight(contentHeight,chromeHeight,maxHeight),health&&!health.hidden?300:0);
   if(!force&&height===state.boardSize){positionHealthPopover();return;}
   state.boardSize=height;document.documentElement.style.setProperty("--board-height",height+"px");
   positionHealthPopover();
